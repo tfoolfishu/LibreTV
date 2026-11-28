@@ -44,7 +44,7 @@ const UPSTREAMS = [
     id: 'tv-sources',
     url: 'https://raw.githubusercontent.com/ljfbin2/tv-sources/main/sources.json',
     pick: (d) => (d && Array.isArray(d.sources) ? d.sources : []).map(s => ({
-      name: s.name, api: s.url, detail: s.detail || null, adult: !!s.isAdult,
+      name: s.name, api: s.url, detail: s.detail || null, tags: [], isAdult: !!s.isAdult,
     })),
   },
   {
@@ -52,7 +52,7 @@ const UPSTREAMS = [
     url: 'https://mylazily.github.io/ziyuanzhan/data/online.json',
     pick: (d) => (d && Array.isArray(d.data) ? d.data : []).map(s => ({
       name: s.name, api: s.api, detail: s.link || null,
-      adult: /成人|黄/.test((s.tags || []).join(' ')),
+      tags: s.tags || [], isAdult: false,
     })),
   },
 ];
@@ -78,6 +78,19 @@ function unwrap(u) {
   return u;
 }
 
+// 成人源识别：上游标记 + 名称/域名特征（与仓库快照保持一致）
+const ADULT_NAMES = ['黑料', '老色', '黄色', '番号', '白嫖', '美少女', '搜av', '香X儿', '精品X', 'X水机', '大X子', 'JKUN', 'Jkun', '155资源', '玉兔', '百万', 'ckzy', 'bwzy', 'av资源'];
+const ADULT_HOSTS = ['jkunzyapi', 'hsckzy', 'souavzy', 'kxgav', 'msnii', 'douapi', 'pgxdy', 'xrbsp', 'gdlsp', 'apilsbzy', 'apiyutu', 'heiliaozyapi', 'apidanaizi', 'jingpinx', '155api', 'ckzy1'];
+function isAdultSource(name, api, tags, flag) {
+  if (flag) return true;
+  if (Array.isArray(tags) && tags.some(t => /成人|黄/.test(t))) return true;
+  const n = String(name || '');
+  const h = String(api || '').toLowerCase();
+  for (const w of ADULT_NAMES) { if (n.indexOf(w) >= 0) return true; }
+  for (const w of ADULT_HOSTS) { if (h.indexOf(w) >= 0) return true; }
+  return false;
+}
+
 function merge(lists) {
   const map = new Map();
   const bad = new Set(KNOWN_BAD.map(normKey));
@@ -88,6 +101,7 @@ function merge(lists) {
       if (/\.m3u($|\?)/.test(api)) continue; // 1.x 不支持直播 m3u
       const k = normKey(api);
       if (bad.has(k)) continue;
+      const adult = isAdultSource(it.name, api, it.tags, it.isAdult);
       const prev = map.get(k);
       if (!prev) {
         map.set(k, {
@@ -95,13 +109,13 @@ function merge(lists) {
           name: stripEmoji(it.name) || k,
           api,
           detail: it.detail || null,
-          adult: !!it.adult,
+          adult,
           origin: id,
         });
       } else {
         if (prev.api.startsWith('http://') && api.startsWith('https://')) prev.api = api;
         if (!prev.detail && it.detail) prev.detail = it.detail;
-        prev.adult = prev.adult || !!it.adult;
+        prev.adult = prev.adult || adult;
         if (!prev.origin.includes(id)) prev.origin += '+' + id;
       }
     }

@@ -54,9 +54,26 @@ async function loadRemoteSources() {
     const data = await res.json();
     if (!data || !Array.isArray(data.sources) || !data.sources.length) return;
 
+    // 归一化：忽略 http/https、末尾斜杠差异，避免与内置源重复出现
+    const normApi = (u) => {
+      try {
+        const x = new URL(u);
+        return (x.host + x.pathname).toLowerCase().replace(/\/+$/, '');
+      } catch (e) { return String(u).toLowerCase(); }
+    };
+    const existing = new Set();
+    for (const key of Object.keys(window.API_SITES || {})) {
+      const s = window.API_SITES[key];
+      if (s && s.api) existing.add(normApi(s.api));
+    }
+
     const map = {};
+    let skipped = 0;
     for (const s of data.sources) {
       if (!s || !s.api || !s.name) continue;
+      const norm = normApi(s.api);
+      if (existing.has(norm)) { skipped++; continue; }
+      existing.add(norm);
       const key = s.key || ('sub_' + String(s.api).replace(/[^a-z0-9]+/gi, '_').slice(-48));
       map[key] = {
         api: s.api,
@@ -65,8 +82,9 @@ async function loadRemoteSources() {
         adult: !!s.adult,
       };
     }
+    if (!Object.keys(map).length) return;
     if (window.extendAPISites) window.extendAPISites(map);
-    console.log('[订阅源] 已加载 ' + Object.keys(map).length + ' 个远程源（来源: ' + (data.from || 'live') + '）');
+    console.log('[订阅源] 已加载 ' + Object.keys(map).length + ' 个远程源，跳过重复 ' + skipped + ' 个（来源: ' + (data.from || 'live') + '）');
     renderSourceList();
   } catch (e) {
     console.warn('[订阅源] 加载失败，使用内置源:', e && e.message);
