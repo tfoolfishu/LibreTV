@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-11-29T00:44:15.885Z",
+  "updated_at": "2026-11-29T01:48:42.027Z",
   "sources": [
     {
       "key": "sub_iqiyizyapi_com_api_php_provide_vod",
@@ -55,13 +55,6 @@
       "name": "金鹰点播",
       "api": "https://jyzyapi.com/provide/vod/from/jinyingyun/at/json",
       "detail": "https://jinyingzy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_api_guangsuapi_com_api_php_provide_vod",
-      "name": "光速资源",
-      "api": "https://api.guangsuapi.com/api.php/provide/vod",
-      "detail": "https://api.guangsuapi.com",
       "adult": false
     },
     {
@@ -282,45 +275,10 @@
       "adult": true
     },
     {
-      "key": "sub_www_kxgav_com_api_json_php",
-      "name": "白嫖资源站",
-      "api": "https://www.kxgav.com/api/json.php",
-      "detail": "https://www.kxgav.com",
-      "adult": true
-    },
-    {
-      "key": "sub_www_msnii_com_api_json_php",
-      "name": "美少女资源站",
-      "api": "https://www.msnii.com/api/json.php",
-      "detail": "https://www.msnii.com",
-      "adult": true
-    },
-    {
       "key": "sub_api_douapi_cc_api_php_provide_vod",
       "name": "豆豆资源站",
       "api": "https://api.douapi.cc/api.php/provide/vod",
       "detail": "https://api.douapi.cc",
-      "adult": true
-    },
-    {
-      "key": "sub_www_pgxdy_com_api_json_php",
-      "name": "黄av资源站",
-      "api": "https://www.pgxdy.com/api/json.php",
-      "detail": "https://www.pgxdy.com",
-      "adult": true
-    },
-    {
-      "key": "sub_www_xrbsp_com_api_json_php",
-      "name": "X水机资源站",
-      "api": "https://www.xrbsp.com/api/json.php",
-      "detail": "https://www.xrbsp.com",
-      "adult": true
-    },
-    {
-      "key": "sub_www_gdlsp_com_api_json_php",
-      "name": "香X儿资源站",
-      "api": "https://www.gdlsp.com/api/json.php",
-      "detail": "https://www.gdlsp.com",
       "adult": true
     }
   ]

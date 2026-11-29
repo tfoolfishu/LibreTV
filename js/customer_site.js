@@ -45,6 +45,48 @@ function renderSourceList() {
   }
 }
 
+// 默认启用的源：2026-11-29 实测（走本站代理的冷启动耗时）搜索最快的几个。
+// 用 API 域名标识，而不是会随上游列表变动的 key。
+// 选得少 + 选得快，搜索时就不用等最慢的那个源（前端是 Promise.all 等全部源）。
+const DEFAULT_FAST_SOURCES = [
+  'www.mdzyapi.com',    // 魔都资源    中位 0.9s
+  'ikunzyapi.com',      // iKun资源    中位 1.1s
+  '360zy.com',          // 360资源     中位 1.1s
+  'hhzyapi.com',        // 豪华资源    中位 1.9s
+  'ffzy5.tv',           // 非凡影视    中位 2.8s
+  'www.iqiyizyapi.com', // iqiyi资源   中位 3.1s
+  'jyzyapi.com',        // 金鹰点播    中位 3.4s
+  'huyazy.net',         // 虎牙资源站  中位 3.6s
+];
+// 默认源版本号：版本变化时把用户选中的源重置成上面这批（只重置一次，之后用户自己改的不受影响）
+const DEFAULT_SOURCES_VERSION = 'v2';
+
+function applyDefaultSources() {
+  try {
+    if (localStorage.getItem('defaultSourcesVersion') === DEFAULT_SOURCES_VERSION) return;
+    if (typeof selectedAPIs === 'undefined') return;
+
+    const picked = [];
+    for (const host of DEFAULT_FAST_SOURCES) {
+      for (const key of Object.keys(window.API_SITES || {})) {
+        const site = window.API_SITES[key];
+        if (!site || !site.api || site.adult) continue; // 成人源不进默认组
+        try {
+          if (new URL(site.api).host.toLowerCase() === host) { picked.push(key); break; }
+        } catch (e) { /* 忽略非法 URL */ }
+      }
+    }
+    if (!picked.length) return;
+
+    selectedAPIs = picked;
+    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+    localStorage.setItem('defaultSourcesVersion', DEFAULT_SOURCES_VERSION);
+    console.log('[默认源] 已启用最快的 ' + picked.length + ' 个源');
+  } catch (e) {
+    console.warn('[默认源] 应用失败', e);
+  }
+}
+
 async function loadRemoteSources() {
   try {
     const res = await fetch(SOURCES_ENDPOINT + '?t=' + Date.now(), {
@@ -85,9 +127,11 @@ async function loadRemoteSources() {
     if (!Object.keys(map).length) return;
     if (window.extendAPISites) window.extendAPISites(map);
     console.log('[订阅源] 已加载 ' + Object.keys(map).length + ' 个远程源，跳过重复 ' + skipped + ' 个（来源: ' + (data.from || 'live') + '）');
+    applyDefaultSources();
     renderSourceList();
   } catch (e) {
     console.warn('[订阅源] 加载失败，使用内置源:', e && e.message);
+    applyDefaultSources();
   }
 }
 
