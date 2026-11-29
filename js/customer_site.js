@@ -45,21 +45,22 @@ function renderSourceList() {
   }
 }
 
-// 默认启用的源：2026-11-29 实测（走本站代理的冷启动耗时）搜索最快的几个。
+// 默认启用的源：2026-11-29 实测（走本站代理、请求形状与真实搜索一致）最快的几个。
 // 用 API 域名标识，而不是会随上游列表变动的 key。
 // 选得少 + 选得快，搜索时就不用等最慢的那个源（前端是 Promise.all 等全部源）。
+// 这批数据是用「不加任何额外参数」的请求测的——加了陌生参数的源会返回空列表，测出来是假的。
 const DEFAULT_FAST_SOURCES = [
-  'www.mdzyapi.com',    // 魔都资源    中位 0.9s
-  'ikunzyapi.com',      // iKun资源    中位 1.1s
-  '360zy.com',          // 360资源     中位 1.1s
-  'hhzyapi.com',        // 豪华资源    中位 1.9s
-  'ffzy5.tv',           // 非凡影视    中位 2.8s
-  'www.iqiyizyapi.com', // iqiyi资源   中位 3.1s
-  'jyzyapi.com',        // 金鹰点播    中位 3.4s
-  'huyazy.net',         // 虎牙资源站  中位 3.6s
+  'jyzyapi.com',          // 金鹰资源站  中位 0.4s
+  'caiji.moduapi.cc',     // 魔都动漫    中位 0.5s
+  'ffzy5.tv',             // 非凡影视    中位 0.6s
+  'caiji.dyttzyapi.com',  // 电影天堂    中位 0.8s
+  'hhzyapi.com',          // 豪华资源    中位 0.8s
+  'api.xinlangapi.com',   // 新浪资源    中位 0.8s
+  'huyazy.net',           // 虎牙资源站  中位 0.8s
+  'api.zuidapi.com',      // 最大资源    中位 0.8s
 ];
 // 默认源版本号：版本变化时把用户选中的源重置成上面这批（只重置一次，之后用户自己改的不受影响）
-const DEFAULT_SOURCES_VERSION = 'v2';
+const DEFAULT_SOURCES_VERSION = 'v3';
 
 function applyDefaultSources() {
   try {

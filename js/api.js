@@ -762,7 +762,8 @@ async function checkLibraryEmpty(api, cfg) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), cfg.timeout);
     try {
-        const target = `${api}?ac=list&t=${Date.now()}`;
+        // 同样不带额外参数（理由见 speedTestSources 里的注释）
+        const target = `${api}?ac=list`;
         const proxyUrl = PROXY_URL + encodeURIComponent(target) + '?nocache=1';
         const authedUrl = await window.ProxyAuth?.addAuthToProxyUrl
             ? await window.ProxyAuth.addAuthToProxyUrl(proxyUrl)
@@ -809,8 +810,10 @@ async function speedTestSources(sources, options = {}) {
         const name = (site && site.name) || key;
         const row = { key, name, api, ms: 0, ok: false, count: 0, empty: null, error: '' };
 
-        // t= 时间戳：让源站不要返回自己的 CDN 缓存，量到的是真实处理耗时
-        const target = `${api}${API_CONFIG.search.path}${encodeURIComponent(cfg.keyword)}&t=${Date.now()}`;
+        // 注意：这里刻意不追加任何额外参数（比如时间戳 t=）。
+        // 实测部分 MacCMS 采集站只要多带一个陌生参数就会返回空列表（total=0），
+        // 那样的测速结果全是假的。所以请求形状必须和真实搜索完全一致。
+        const target = `${api}${API_CONFIG.search.path}${encodeURIComponent(cfg.keyword)}`;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), cfg.timeout);
         const t0 = Date.now();
