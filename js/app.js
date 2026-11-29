@@ -1497,17 +1497,19 @@ function renderSpeedTestResults() {
     const topN = parseInt(document.getElementById('speedTestTopN').value, 10) || 5;
     let rank = 0;
     const html = rows.map((r) => {
-        const rk = r.ok ? (++rank) : '';
-        const badge = (r.ok && rk <= topN) ? '<span class="text-green-400 text-xs shrink-0">优选</span>' : '';
+        const eligible = r.ok && r.empty !== true;
+        const rk = eligible ? (++rank) : '';
+        const badge = (eligible && rk <= topN) ? '<span class="text-green-400 text-xs shrink-0">优选</span>' : '';
+        const emptyTag = (r.ok && r.empty === true) ? '<span class="text-yellow-500 text-xs shrink-0">空库</span>' : '';
         const status = r.ok
-            ? `<span class="text-green-400">${r.ms}ms</span>`
+            ? `<span class="${r.empty === true ? 'text-yellow-500' : 'text-green-400'}">${r.ms}ms</span>`
             : `<span class="text-red-400">${r.error || '失败'}</span>`;
         const count = (r.ok && r.count) ? `<span class="text-gray-500 text-xs">${r.count}条</span>` : '';
         return `<div class="flex items-center justify-between py-1 border-b border-[#262626] gap-2">
             <div class="flex items-center gap-2 min-w-0">
                 <span class="text-gray-600 text-xs w-5 shrink-0">${rk || '-'}</span>
                 <span class="text-gray-300 text-xs truncate">${r.name}</span>
-                ${badge}
+                ${badge}${emptyTag}
             </div>
             <div class="flex items-center gap-2 shrink-0">${count}${status}</div>
         </div>`;
@@ -1517,9 +1519,10 @@ function renderSpeedTestResults() {
 }
 
 function applyFastSources() {
-    const rows = speedTestState.results.filter((r) => r.ok).sort((a, b) => a.ms - b.ms);
+    // 空库的源不参与优选（搜什么都是 0 条，选了反而白等）
+    const rows = speedTestState.results.filter((r) => r.ok && r.empty !== true).sort((a, b) => a.ms - b.ms);
     if (!rows.length) {
-        showToast('还没有测出可用的源，先点「开始测速」', 'warning');
+        showToast('没有测出可用的源，先点「开始测速」', 'warning');
         return;
     }
 
