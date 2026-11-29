@@ -38,6 +38,15 @@ const KNOWN_BAD = [
   'https://www.xiangjiaozyw.com/api.php/provide/vod/',
   'https://dadiapi.com/api.php',
   'https://xxavs.com/api.php/provide/vod/',
+  // 2026-11-28 二次实测：站点被 Cloudflare 人机校验拦截（返回 Just a moment），
+  // 本站是服务端代理抓取、过不了 JS 挑战，搜索必然失败
+  'https://api.wujinapi.me/api.php/provide/vod',
+  'https://api.apibdzy.com/api.php/provide/vod',
+  'https://lovedan.net/api.php/provide/vod',
+  // 播放域名证书已于 2026-08 过期，浏览器必然拒绝连接
+  'https://apilj.com/api.php/provide/vod/',
+  // 播放页持续返回 502，解析不出 m3u8
+  'https://api.ukuapi88.com/api.php/provide/vod',
 ];
 const UPSTREAMS = [
   {
@@ -79,8 +88,20 @@ function unwrap(u) {
 }
 
 // 成人源识别：上游标记 + 名称/域名特征（与仓库快照保持一致）
-const ADULT_NAMES = ['黑料', '老色', '黄色', '番号', '白嫖', '美少女', '搜av', '香X儿', '精品X', 'X水机', '大X子', 'JKUN', 'Jkun', '155资源', '玉兔', '百万', 'ckzy', 'bwzy', 'av资源'];
-const ADULT_HOSTS = ['jkunzyapi', 'hsckzy', 'souavzy', 'kxgav', 'msnii', 'douapi', 'pgxdy', 'xrbsp', 'gdlsp', 'apilsbzy', 'apiyutu', 'heiliaozyapi', 'apidanaizi', 'jingpinx', '155api', 'ckzy1'];
+// 域名名单按 2026-11-28 实测的 CMS 分类名整理：这些站的分类全是
+// 「日韩无码 / 国产自拍 / AV明星 / 伦理片 / 麻豆传媒」这类，属于纯成人片库。
+const ADULT_NAMES = [
+  '黑料', '老色', '黄色', '番号', '白嫖', '美少女', '搜av', '香X儿', '精品X', 'X水机', '大X子',
+  'JKUN', 'Jkun', '155资源', '玉兔', '百万', 'ckzy', 'bwzy', 'av资源',
+  '新极品资源', '辣椒资源', '鲨鱼资源', '百花资源', '森林资源', '乐播资源',
+  '麻豆资源', '桃花资源', '小鸡资源', '杏吧资源', '滴滴资源', '番茄资源', '越南资源',
+];
+const ADULT_HOSTS = [
+  'jkunzyapi', 'hsckzy', 'souavzy', 'kxgav', 'msnii', 'douapi', 'pgxdy', 'xrbsp', 'gdlsp',
+  'apilsbzy', 'apiyutu', 'heiliaozyapi', 'apidanaizi', 'jingpinx', '155api', 'ckzy1',
+  'jipinvip1', 'apilj', 'shayuapi', 'bhziyuan', 'slapibf', 'lbapi9', '91md',
+  'thzy1', 'xiaojizy', 'xingba222', 'ddapi', 'fqzy', 'vnzyz',
+];
 function isAdultSource(name, api, tags, flag) {
   if (flag) return true;
   if (Array.isArray(tags) && tags.some(t => /成人|黄/.test(t))) return true;

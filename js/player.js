@@ -396,6 +396,100 @@ function showShortcutHint(text, direction) {
     }, 2000);
 }
 
+// 从播放页 HTML 中提取真实的 m3u8 地址
+function extractM3u8FromHtml(html, baseUrl) {
+    if (!html) return null;
+    
+    // 1) 绝对地址
+    const absolute = [...new Set(html.match(/https?:\/\/[^\s"'<>\\]+\.m3u8[^\s"'<>\\]*/g) || [])];
+    if (absolute.length) {
+        return absolute[0];
+    }
+    
+    // 2) 相对地址，例如 url = "/20250420/49523_116b8961/index.m3u8?sign=..."
+    const relative = [...new Set(html.match(/["']((?:\/[^"']*\.m3u8[^"']*))["']/g) || [])]
+        .map(s => s.slice(1, -1));
+    if (relative.length) {
+        try {
+            return new URL(relative[0], baseUrl).href;
+        } catch (e) { /* 忽略 */ }
+    }
+    
+    // 3) JS 变量形式，例如 var url = "https://xxx/index.m3u8"
+    const jsVar = [...new Set(html.match(/(?:url|videoUrl|playUrl)\s*[:=]\s*["']([^"']+\.m3u8[^"']*)["']/gi) || [])];
+    if (jsVar.length) {
+        const raw = jsVar[0].replace(/^[^"']*["']/, '').replace(/["']$/, '');
+        try {
+            return new URL(raw, baseUrl).href;
+        } catch (e) { /* 忽略 */ }
+    }
+    
+    return null;
+}
+
+// 解析播放地址
+// 部分采集站返回的剧集地址不是 m3u8 直链，而是中间播放页
+//（形如 https://xxx.com/share/<hash> 或 https://xxx.com/play/<hash>），
+// 真正的 m3u8 写在页面里。这里在播放前解析一次，解析不到就沿用原地址。
+async function resolveStreamUrl(url) {
+    if (!url || /\.m3u8(\?|$)/i.test(url)) {
+        return url;
+    }
+    
+    // 先直连：中间页一般带 Access-Control-Allow-Origin，浏览器可以跨域读取，
+    // 也避开了部分源站对 Cloudflare 边缘 IP 的封禁；
+    // 直连失败再退回服务端代理。
+    const fetchers = [
+        async () => {
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            try {
+                const response = await fetch(url, { signal: controller.signal });
+                clearTimeout(timeoutId);
+                if (!response.ok) return null;
+                return await response.text();
+            } catch (e) {
+                clearTimeout(timeoutId);
+                return null;
+            }
+        },
+        async () => {
+            const proxiedUrl = await window.ProxyAuth?.addAuthToProxyUrl ?
+                await window.ProxyAuth.addAuthToProxyUrl(PROXY_URL + encodeURIComponent(url)) :
+                PROXY_URL + encodeURIComponent(url);
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            try {
+                const response = await fetch(proxiedUrl, { signal: controller.signal });
+                clearTimeout(timeoutId);
+                if (!response.ok) return null;
+                return await response.text();
+            } catch (e) {
+                clearTimeout(timeoutId);
+                return null;
+            }
+        }
+    ];
+    
+    for (const fetcher of fetchers) {
+        let html = null;
+        try {
+            html = await fetcher();
+        } catch (e) {
+            html = null;
+        }
+        if (!html) continue;
+        
+        const streamUrl = extractM3u8FromHtml(html, url);
+        if (streamUrl) {
+            return streamUrl;
+        }
+    }
+    
+    console.warn('未能从播放页解析出 m3u8，使用原始地址:', url);
+    return url;
+}
+
 // 初始化播放器
 function initPlayer(videoUrl) {
     if (!videoUrl) {
@@ -472,7 +566,10 @@ function initPlayer(videoUrl) {
             crossOrigin: 'anonymous',
         },
         customType: {
-            m3u8: function (video, url) {
+            m3u8: async function (video, url) {
+                // 部分采集站的剧集地址是中间播放页，先解析出真实的 m3u8
+                const streamUrl = await resolveStreamUrl(url);
+
                 // 清理之前的HLS实例
                 if (currentHls && currentHls.destroy) {
                     try {
@@ -509,7 +606,7 @@ function initPlayer(videoUrl) {
                     }
                 });
 
-                hls.loadSource(url);
+                hls.loadSource(streamUrl);
                 hls.attachMedia(video);
 
                 // enable airplay, from https://github.com/video-dev/hls.js/issues/5989
@@ -517,11 +614,11 @@ function initPlayer(videoUrl) {
                 let sourceElement = video.querySelector('source');
                 if (sourceElement) {
                     // 更新现有source元素的URL
-                    sourceElement.src = videoUrl;
+                    sourceElement.src = streamUrl;
                 } else {
                     // 创建新的source元素
                     sourceElement = document.createElement('source');
-                    sourceElement.src = videoUrl;
+                    sourceElement.src = streamUrl;
                     video.appendChild(sourceElement);
                 }
                 video.disableRemotePlayback = false;
