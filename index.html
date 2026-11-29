@@ -13,9 +13,9 @@
     <link rel="apple-touch-icon" href="image/logo-black.png">
     <link rel="manifest" href="manifest.json">
     
-    <script src="libs/tailwindcss.min.js?v=2026112902"></script>
-    <link rel="stylesheet" href="css/styles.css?v=2026112902">
-    <link rel="stylesheet" href="css/index.css?v=2026112902">
+    <script src="libs/tailwindcss.min.js?v=2026112903"></script>
+    <link rel="stylesheet" href="css/styles.css?v=2026112903">
+    <link rel="stylesheet" href="css/index.css?v=2026112903">
 </head>
 <body class="page-bg text-white">
     <!-- 将历史记录按钮移到左上角，并缩小尺寸 -->
@@ -169,6 +169,29 @@
                         <div class="toggle-dot absolute w-5 h-5 bg-white rounded-full top-0.5 left-0.5 transition-transform duration-300 ease-in-out"></div>
                     </div>
                 </div>
+            </div>
+
+            <!-- 账号与同步区域 -->
+            <div class="p-3 bg-[#151515] rounded-lg shadow-inner">
+                <label class="block text-sm font-medium text-gray-400 mb-3 border-b border-[#333] pb-1">账号与同步</label>
+                <p class="text-xs text-gray-500 mb-2">
+                    观影记录、选中的源、自定义源可以同步到云端。换设备时用「同步码 + 口令」即可恢复。
+                    口令只在本机使用：数据是加密后才上传的，服务端存的是密文；口令错了也取不回数据。
+                </p>
+                <div class="space-y-2">
+                    <input id="accountCodeInput" type="text" placeholder="同步码（可点「生成同步码」自动填）"
+                        class="w-full bg-[#222] border border-[#333] text-white text-xs rounded px-2 py-1.5" autocomplete="off">
+                    <input id="accountSecretInput" type="password" placeholder="口令（自己设，4 位以上，记住它）"
+                        class="w-full bg-[#222] border border-[#333] text-white text-xs rounded px-2 py-1.5" autocomplete="off">
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="AccountSync.generateCode()" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">生成同步码</button>
+                        <button onclick="AccountSync.enable()" class="bg-blue-600 hover:bg-blue-700 text-white px-2 py-1 rounded text-xs">开启同步</button>
+                        <button onclick="AccountSync.uploadNow()" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">立即上传</button>
+                        <button onclick="AccountSync.downloadNow()" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">从云端恢复</button>
+                        <button onclick="AccountSync.disable()" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">停止同步</button>
+                    </div>
+                </div>
+                <div id="accountStatus" class="text-xs text-gray-500 mt-2">未开启。同步码 + 口令 = 你的账号，两样都别外传</div>
             </div>
 
             <!-- 一般功能区域 -->
@@ -408,20 +431,21 @@
     </script>
 
     <!-- 引入纯 JS sha256（HTTP 下依然可用） -->
-    <script src="libs/sha256.min.js?v=2026112902"></script>
+    <script src="libs/sha256.min.js?v=2026112903"></script>
     <script>
         // 保存原始 js‑sha256 实现，避免被 password.js 覆盖
         window._jsSha256 = window.sha256;
     </script>
-    <script src="js/config.js?v=2026112902"></script>
-    <script src="js/proxy-auth.js?v=2026112902"></script>
-    <script src="js/customer_site.js?v=2026112902"></script>
-    <script src="js/ui.js?v=2026112902"></script>
-    <script src="js/api.js?v=2026112902"></script>
-    <script src="js/douban.js?v=2026112902"></script>
-    <script src="js/password.js?v=2026112902"></script>
-    <script src="js/search.js?v=2026112902"></script>
-    <script src="js/app.js?v=2026112902"></script>
+    <script src="js/config.js?v=2026112903"></script>
+    <script src="js/proxy-auth.js?v=2026112903"></script>
+    <script src="js/customer_site.js?v=2026112903"></script>
+    <script src="js/ui.js?v=2026112903"></script>
+    <script src="js/api.js?v=2026112903"></script>
+    <script src="js/douban.js?v=2026112903"></script>
+    <script src="js/password.js?v=2026112903"></script>
+    <script src="js/search.js?v=2026112903"></script>
+    <script src="js/app.js?v=2026112903"></script>
+    <script src="js/account.js?v=2026112903"></script>
 
     <!-- 测速入口 + 全局错误兜底 -->
     <script>
@@ -457,7 +481,7 @@
     </script>
 
     <!-- PWA 注册 -->
-    <script src="js/pwa-register.js?v=2026112902"></script>
+    <script src="js/pwa-register.js?v=2026112903"></script>
 
     <!-- 环境变量注入脚本 -->
     <script>
@@ -470,9 +494,9 @@
     </script>
 
     <!-- 版本检测脚本 -->
-    <script src="js/version-check.js?v=2026112902"></script>
+    <script src="js/version-check.js?v=2026112903"></script>
 
     <!-- 添加弹窗和URL搜索参数处理脚本 -->
-    <script src="js/index-page.js?v=2026112902"></script>
+    <script src="js/index-page.js?v=2026112903"></script>
 </body>
 </html>
