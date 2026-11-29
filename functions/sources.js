@@ -47,6 +47,16 @@ const KNOWN_BAD = [
   'https://apilj.com/api.php/provide/vod/',
   // 播放页持续返回 502，解析不出 m3u8
   'https://api.ukuapi88.com/api.php/provide/vod',
+  // 2026-11-29 用户实测：接口能搜到，但播放域名（video*.bpzy1.com 等）打不开，
+  // 实际无法观看，按失效处理
+  'https://www.kxgav.com/api/json.php',
+  'https://www.msnii.com/api/json.php',
+  'https://www.pgxdy.com/api/json.php',
+  'https://www.xrbsp.com/api/json.php',
+  'https://www.gdlsp.com/api/json.php',
+  // 同样是 Cloudflare 人机校验（经本站代理稳定返回 403），搜索必然失败
+  'https://jszyapi.com/api.php/provide/vod',
+  'https://api.guangsuapi.com/api.php/provide/vod',
 ];
 const UPSTREAMS = [
   {

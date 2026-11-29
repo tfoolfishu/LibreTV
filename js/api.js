@@ -1,4 +1,11 @@
 // 改进的API请求处理函数
+
+// 详情页与 CMS 接口的时间上限。
+// 实测有些站点的 HTML 详情页要 40 秒以上（模板重、查询多），
+// 但它的 CMS JSON 接口往往 1-3 秒就返回，所以两边并行、HTML 限时比较短。
+const HTML_DETAIL_TIMEOUT = 5000;
+const JSON_DETAIL_TIMEOUT = 8000;
+
 async function handleApiRequest(url) {
     const customApi = url.searchParams.get('customApi') || '';
     const customDetail = url.searchParams.get('customDetail') || '';
@@ -109,7 +116,7 @@ async function handleApiRequest(url) {
                 return await handleCustomApiSpecialDetail(id, customApi);
             }
             
-            return await fetchEpisodesFromApi(id, sourceCode, customApi);
+            return JSON.stringify(await fetchEpisodesFromApi(id, sourceCode, customApi));
         }
 
         throw new Error('未知的API路径');
@@ -169,6 +176,17 @@ function extractEpisodesFromVod(videoDetail) {
     return episodes;
 }
 
+// 给 Promise 加超时上限
+function withTimeout(promise, ms, label = '请求') {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(label + '超时')), ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+}
+
 // 通过 CMS JSON 接口获取剧集列表
 // 这是最通用的取剧集方式：与搜索接口同源，不依赖站点前端模板
 async function fetchEpisodesFromApi(id, sourceCode, customApi = '') {
@@ -211,7 +229,7 @@ async function fetchEpisodesFromApi(id, sourceCode, customApi = '') {
         // 提取播放地址
         const episodes = extractEpisodesFromVod(videoDetail);
         
-        return JSON.stringify({
+        return {
             code: 200,
             episodes: episodes,
             detailUrl: detailUrl,
@@ -229,7 +247,7 @@ async function fetchEpisodesFromApi(id, sourceCode, customApi = '') {
                 source_name: sourceCode === 'custom' ? '自定义源' : API_SITES[sourceCode].name,
                 source_code: sourceCode
             }
-        });
+        };
     } catch (fetchError) {
         clearTimeout(timeoutId);
         throw fetchError;
@@ -309,52 +327,105 @@ async function handleSpecialSourceDetail(id, sourceCode) {
         // 构建详情页URL（使用配置中的detail URL而不是api URL）
         const detailUrl = `${API_SITES[sourceCode].detail}/index.php/vod/detail/id/${id}.html`;
         
-        // 添加超时处理
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        // HTML 详情页与 CMS JSON 接口并行发起：
+        //   - 详情页能给出直链 m3u8（省一次播放前解析），但有些站点详情页很慢（实测 40s+）
+        //   - JSON 接口稳定且快，还能补上海报、类型、年份等完整信息
+        // 所以两边都发，HTML 限时 5 秒，最后用 JSON 的元数据补全。
+        const htmlTask = fetchDetailPageEpisodes(id, sourceCode, detailUrl).catch((e) => {
+            console.warn(`${API_SITES[sourceCode].name} 详情页抓取失败:`, e && e.message);
+            return null;
+        });
+        const jsonTask = fetchEpisodesFromApi(id, sourceCode).catch((e) => {
+            console.warn(`${API_SITES[sourceCode].name} CMS 接口获取失败:`, e && e.message);
+            return null;
+        });
         
-        let html = '';
+        const [html, json] = await Promise.all([
+            withTimeout(htmlTask, HTML_DETAIL_TIMEOUT, '详情页').catch(() => null),
+            withTimeout(jsonTask, JSON_DETAIL_TIMEOUT, 'CMS 接口').catch(() => null),
+        ]);
         
-        try {
-            // 添加鉴权参数到代理URL
-            const proxiedUrl = await window.ProxyAuth?.addAuthToProxyUrl ? 
-                await window.ProxyAuth.addAuthToProxyUrl(PROXY_URL + encodeURIComponent(detailUrl)) :
-                PROXY_URL + encodeURIComponent(detailUrl);
-                
-            // 获取详情页HTML
-            const response = await fetch(proxiedUrl, {
-                headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                },
-                signal: controller.signal
-            });
-            
-            clearTimeout(timeoutId);
-            
-            if (!response.ok) {
-                throw new Error(`详情页请求失败: ${response.status}`);
-            }
-            
-            // 获取HTML内容
-            html = await response.text();
-        } catch (htmlError) {
-            clearTimeout(timeoutId);
-            console.warn(`${API_SITES[sourceCode].name} 详情页抓取失败，改用 CMS 接口:`, htmlError);
+        // 优先用详情页解析出的播放地址（直链 m3u8），否则用 CMS 接口的
+        let episodes = (html && html.episodes.length) ? html.episodes : (json ? json.episodes : []);
+        
+        if (!episodes.length) {
+            // 两条路都没拿到剧集，再给慢的那条一次机会
+            const lateHtml = await htmlTask.catch(() => null);
+            const lateJson = await jsonTask.catch(() => null);
+            if (lateHtml && lateHtml.episodes.length) episodes = lateHtml.episodes;
+            else if (lateJson && lateJson.episodes.length) episodes = lateJson.episodes;
         }
+        
+        if (!episodes.length) {
+            throw new Error('未获取到播放地址');
+        }
+        
+        // 元数据优先用 CMS 接口的（更完整：海报/类型/年份/主演），HTML 的作补充
+        const videoInfo = Object.assign(
+            { title: '', desc: '' },
+            (html && html.videoInfo) || {},
+            (json && json.videoInfo) || {}
+        );
+        
+        return JSON.stringify({
+            code: 200,
+            episodes: episodes,
+            detailUrl: (json && json.detailUrl) || detailUrl,
+            videoInfo: videoInfo
+        });
+    } catch (error) {
+        console.error(`${API_SITES[sourceCode].name}详情获取失败:`, error);
+        throw error;
+    }
+}
+
+// 抓 HTML 详情页并解析播放地址
+async function fetchDetailPageEpisodes(id, sourceCode, detailUrl) {
+    // 添加超时处理
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), HTML_DETAIL_TIMEOUT);
+    
+    try {
+        // 添加鉴权参数到代理URL
+        const proxiedUrl = await window.ProxyAuth?.addAuthToProxyUrl ? 
+            await window.ProxyAuth.addAuthToProxyUrl(PROXY_URL + encodeURIComponent(detailUrl)) :
+            PROXY_URL + encodeURIComponent(detailUrl);
+            
+        // 获取详情页HTML
+        const response = await fetch(proxiedUrl, {
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            },
+            signal: controller.signal
+        });
+        
+        clearTimeout(timeoutId);
+        
+        if (!response.ok) {
+            throw new Error(`详情页请求失败: ${response.status}`);
+        }
+        
+        // 获取HTML内容
+        const html = await response.text();
         
         // 根据不同源类型使用不同的正则表达式
         let matches = [];
         
-        if (html && sourceCode === 'ffzy') {
+        if (sourceCode === 'ffzy') {
             // 非凡影视使用特定的正则表达式
             const ffzyPattern = /\$(https?:\/\/[^"'\s]+?\/\d{8}\/\d+_[a-f0-9]+\/index\.m3u8)/g;
             matches = html.match(ffzyPattern) || [];
         }
         
         // 如果没有找到链接或者是其他源类型，尝试一个更通用的模式
-        if (matches.length === 0 && html) {
+        if (matches.length === 0) {
+            // 常见两种写法：第01集$https://xxx/index.m3u8 与 第01集$(https://xxx/index.m3u8)
             const generalPattern = /\$(https?:\/\/[^"'\s]+?\.m3u8)/g;
             matches = html.match(generalPattern) || [];
+            if (matches.length === 0) {
+                const parenPattern = /\$\((https?:\/\/[^"'\s()]+?\.m3u8)\)/g;
+                matches = html.match(parenPattern) || [];
+            }
         }
         // 去重处理，避免一个播放源多集显示
         matches = [...new Set(matches)];
@@ -365,14 +436,6 @@ async function handleSpecialSourceDetail(id, sourceCode) {
             return parenIndex > 0 ? link.substring(0, parenIndex) : link;
         });
         
-        // 详情页里没有播放地址时回退到 CMS JSON 接口。
-        // 常见原因：站点前端模板变更、详情页 404、或触发了「Verify Yourself」反爬校验页。
-        // 不回退的话，这些源会一直显示「未找到播放资源」。
-        if (matches.length === 0) {
-            console.warn(`${API_SITES[sourceCode].name} 详情页未解析到播放地址，改用 CMS 接口`);
-            return await fetchEpisodesFromApi(id, sourceCode);
-        }
-        
         // 提取可能存在的标题、简介等基本信息
         const titleMatch = html.match(/<h1[^>]*>([^<]+)<\/h1>/);
         const titleText = titleMatch ? titleMatch[1].trim() : '';
@@ -380,8 +443,7 @@ async function handleSpecialSourceDetail(id, sourceCode) {
         const descMatch = html.match(/<div[^>]*class=["']sketch["'][^>]*>([\s\S]*?)<\/div>/);
         const descText = descMatch ? descMatch[1].replace(/<[^>]+>/g, ' ').trim() : '';
         
-        return JSON.stringify({
-            code: 200,
+        return {
             episodes: matches,
             detailUrl: detailUrl,
             videoInfo: {
@@ -390,10 +452,10 @@ async function handleSpecialSourceDetail(id, sourceCode) {
                 source_name: API_SITES[sourceCode].name,
                 source_code: sourceCode
             }
-        });
-    } catch (error) {
-        console.error(`${API_SITES[sourceCode].name}详情获取失败:`, error);
-        throw error;
+        };
+    } catch (htmlError) {
+        clearTimeout(timeoutId);
+        throw htmlError;
     }
 }
 
