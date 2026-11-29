@@ -1364,7 +1364,12 @@ function saveStringAsFile(content, fileName) {
 //   2) 层级 z-[70]，高于密码弹窗(z-[65])与使用声明弹窗(z-[60])，不会被压住；
 //   3) 关键样式同时写进 css/styles.css 的 #speedTestModal，不依赖 Tailwind 运行时生成；
 //   4) 任何出错都 toast + 面板内红字，不做静默失败。
-const speedTestState = { running: false, controller: null, results: [] };
+//
+// 2026-11-29 再改：优选改为「测完自己勾」。
+//   原来只能按「前 N 个」一键替换，没法挑自己想要的那几个。
+//   现在每个可用源前面带一个复选框，勾哪些就应用哪些（按耗时排序）；
+//   仍保留「按数量勾选」和「清空勾选」两个快捷操作。
+const speedTestState = { running: false, controller: null, results: [], checked: new Set(), rendered: new Set() };
 
 // 面板顶部的状态文字：busy=进行中，ok=成功，error=失败
 function speedTestStatus(text, tone) {
@@ -1377,6 +1382,22 @@ function speedTestStatus(text, tone) {
                 : tone === 'busy' ? 'text-blue-400'
                     : 'text-gray-400'
     );
+}
+
+// HTML 属性转义（源 key 会被写进 data 属性）
+function speedTestEsc(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// 已勾选数量
+function updateSpeedTestCheckedCount() {
+    const el = document.getElementById('speedTestCheckedCount');
+    if (el) el.textContent = String(speedTestState.checked.size);
+}
+
+// 当前可用源（可用且非空库），按耗时升序
+function speedTestUsableRows() {
+    return speedTestState.results.filter((r) => r.ok && r.empty !== true).sort((a, b) => a.ms - b.ms);
 }
 
 function openSpeedTestModal() {
@@ -1407,18 +1428,21 @@ function openSpeedTestModal() {
                 <div id="speedTestBar" class="h-1 bg-blue-500 rounded" style="width:0%"></div>
             </div>
 
+            <div class="text-xs text-gray-500 mb-1">勾选你想用的源（左边打勾的），再点「应用为优选源」</div>
             <div id="speedTestResultBox" class="text-sm min-h-[80px]"></div>
 
-            <div class="flex items-center justify-between mt-4 pt-3 border-t border-[#333]">
-                <div class="flex items-center gap-2">
-                    <span class="text-xs text-gray-400">优选数量</span>
+            <div class="flex items-center justify-between mt-4 pt-3 border-t border-[#333] flex-wrap gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <span class="text-xs text-gray-400">已勾选 <span id="speedTestCheckedCount" class="text-white">0</span> 个</span>
                     <select id="speedTestTopN" class="bg-[#222] border border-[#333] text-white text-xs rounded px-2 py-1">
-                        <option value="3">前 3 个</option>
-                        <option value="5" selected>前 5 个</option>
-                        <option value="8">前 8 个</option>
-                        <option value="12">前 12 个</option>
+                        <option value="3">最快 3 个</option>
+                        <option value="5" selected>最快 5 个</option>
+                        <option value="8">最快 8 个</option>
+                        <option value="12">最快 12 个</option>
                         <option value="999">全部可用源</option>
                     </select>
+                    <button id="speedTestCheckTopBtn" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">按数量勾选</button>
+                    <button id="speedTestClearBtn" class="bg-[#333] hover:bg-[#444] text-white px-2 py-1 rounded text-xs">清空勾选</button>
                 </div>
                 <div class="flex gap-2">
                     <button id="applyFastSourcesBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm">应用为优选源</button>
@@ -1434,10 +1458,24 @@ function openSpeedTestModal() {
         document.getElementById('startSpeedTestBtn').addEventListener('click', runSpeedTest);
         document.getElementById('stopSpeedTestBtn').addEventListener('click', stopSpeedTest);
         document.getElementById('applyFastSourcesBtn').addEventListener('click', applyFastSources);
-        document.getElementById('speedTestTopN').addEventListener('change', renderSpeedTestResults);
+        document.getElementById('speedTestCheckTopBtn').addEventListener('click', checkTopSpeedSources);
+        document.getElementById('speedTestClearBtn').addEventListener('click', clearSpeedTestChecked);
+        document.getElementById('speedTestTopN').addEventListener('change', () => renderSpeedTestResults(true));
+
+        // 勾选状态用事件委托：结果列表会随测速进度重绘，不能把监听器挂在会被替换的节点上
+        document.getElementById('speedTestResultBox').addEventListener('change', function (e) {
+            const cb = e.target && e.target.closest ? e.target.closest('input[type="checkbox"][data-speed-key]') : null;
+            if (!cb) return;
+            const key = cb.getAttribute('data-speed-key');
+            if (!key) return;
+            if (cb.checked) speedTestState.checked.add(key);
+            else speedTestState.checked.delete(key);
+            updateSpeedTestCheckedCount();
+        });
+
         modal.addEventListener('click', (e) => { if (e.target === modal) closeSpeedTestModal(); });
 
-        renderSpeedTestResults();
+        renderSpeedTestResults(true);
 
         // 打开即开测：点了按钮就必须马上有看得见的反应
         showToast('已开始测速…', 'info');
@@ -1456,6 +1494,23 @@ function closeSpeedTestModal() {
 function stopSpeedTest() {
     if (speedTestState.controller) speedTestState.controller.abort();
     speedTestState.controller = null;
+}
+
+// 按当前数量把最快的 N 个勾上（快捷操作，勾选仍然可以再手动改）
+function checkTopSpeedSources() {
+    const sel = document.getElementById('speedTestTopN');
+    const topN = sel ? (parseInt(sel.value, 10) || 5) : 5;
+    const usable = speedTestUsableRows();
+    speedTestState.checked = new Set(usable.slice(0, topN).map((r) => r.key));
+    renderSpeedTestResults(true);
+    speedTestStatus(`已勾选最快的 ${Math.min(topN, usable.length)} 个源`, 'busy');
+}
+
+// 清空勾选
+function clearSpeedTestChecked() {
+    speedTestState.checked = new Set();
+    renderSpeedTestResults(true);
+    speedTestStatus('已清空勾选', 'busy');
 }
 
 async function runSpeedTest() {
@@ -1499,8 +1554,8 @@ async function runSpeedTest() {
             },
         });
         const ok = rows.filter((r) => r.ok).length;
-        speedTestStatus(`完成：${ok}/${rows.length} 个源可用`, ok ? 'ok' : 'error');
-        showToast(`测速完成：${ok}/${rows.length} 个源可用`, ok ? 'success' : 'warning');
+        speedTestStatus(`完成：${ok}/${rows.length} 个源可用，勾几个用几个`, ok ? 'ok' : 'error');
+        showToast(`测速完成：${ok}/${rows.length} 个源可用，请勾选要用的`, ok ? 'success' : 'warning');
     } catch (e) {
         console.error('测速出错', e);
         const msg = '测速出错：' + ((e && e.message) || '未知错误');
@@ -1511,11 +1566,36 @@ async function runSpeedTest() {
         speedTestState.controller = null;
         if (btnStart) { btnStart.disabled = false; btnStart.classList.remove('opacity-50'); }
         if (btnStop) btnStop.classList.add('hidden');
-        renderSpeedTestResults();
+        renderSpeedTestResults(true);
     }
 }
 
-function renderSpeedTestResults() {
+// 单行 HTML（可用源带复选框；失败/空库的源复选框禁用）
+function speedTestRowHtml(r) {
+    const eligible = r.ok && r.empty !== true;
+    const checked = eligible && speedTestState.checked.has(r.key) ? ' checked' : '';
+    const disabled = eligible ? '' : ' disabled';
+    const emptyTag = (r.ok && r.empty === true) ? '<span class="text-yellow-500 text-xs shrink-0">空库</span>' : '';
+    const status = r.ok
+        ? `<span class="${r.empty === true ? 'text-yellow-500' : 'text-green-400'}">${r.ms}ms</span>`
+        : `<span class="text-red-400">${r.error || '失败'}</span>`;
+    const count = (r.ok && r.count) ? `<span class="text-gray-500 text-xs">${r.count}条</span>` : '';
+    return `<div class="flex items-center justify-between py-1 border-b border-[#262626] gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+            <input type="checkbox" data-speed-key="${speedTestEsc(r.key)}"${checked}${disabled}
+                title="${eligible ? '勾上就会作为优选源' : '该源不可用，不能勾选'}"
+                class="form-checkbox h-3.5 w-3.5 text-blue-500 bg-[#222] border-[#333] shrink-0 cursor-pointer">
+            <span class="text-gray-300 text-xs truncate">${speedTestEsc(r.name)}</span>
+            ${emptyTag}
+        </div>
+        <div class="flex items-center gap-2 shrink-0">${count}${status}</div>
+    </div>`;
+}
+
+// full=true：整表重绘并按耗时排序；
+// full=false：只追加新出现的行——测速过程中不整表重绘，
+// 否则每来一个源就把用户刚点过的复选框换掉，那一下点击会丢。
+function renderSpeedTestResults(full) {
     const box = document.getElementById('speedTestResultBox');
     if (!box) return;
 
@@ -1524,47 +1604,41 @@ function renderSpeedTestResults() {
 
     if (!rows.length) {
         box.innerHTML = '<div class="text-xs text-gray-500">正在测速，请稍候…</div>';
+        speedTestState.rendered = new Set();
+        updateSpeedTestCheckedCount();
         return;
     }
 
-    const sel = document.getElementById('speedTestTopN');
-    const topN = sel ? (parseInt(sel.value, 10) || 5) : 5;
-    let rank = 0;
-    const html = rows.map((r) => {
-        const eligible = r.ok && r.empty !== true;
-        const rk = eligible ? (++rank) : '';
-        const badge = (eligible && rk <= topN) ? '<span class="text-green-400 text-xs shrink-0">优选</span>' : '';
-        const emptyTag = (r.ok && r.empty === true) ? '<span class="text-yellow-500 text-xs shrink-0">空库</span>' : '';
-        const status = r.ok
-            ? `<span class="${r.empty === true ? 'text-yellow-500' : 'text-green-400'}">${r.ms}ms</span>`
-            : `<span class="text-red-400">${r.error || '失败'}</span>`;
-        const count = (r.ok && r.count) ? `<span class="text-gray-500 text-xs">${r.count}条</span>` : '';
-        return `<div class="flex items-center justify-between py-1 border-b border-[#262626] gap-2">
-            <div class="flex items-center gap-2 min-w-0">
-                <span class="text-gray-600 text-xs w-5 shrink-0">${rk || '-'}</span>
-                <span class="text-gray-300 text-xs truncate">${r.name}</span>
-                ${badge}${emptyTag}
-            </div>
-            <div class="flex items-center gap-2 shrink-0">${count}${status}</div>
-        </div>`;
-    }).join('');
-
-    box.innerHTML = html;
+    if (full) {
+        box.innerHTML = rows.map((r) => speedTestRowHtml(r)).join('');
+        speedTestState.rendered = new Set(rows.map((r) => r.key));
+    } else {
+        const fresh = rows.filter((r) => !speedTestState.rendered.has(r.key));
+        if (fresh.length) {
+            box.insertAdjacentHTML('beforeend', fresh.map((r) => speedTestRowHtml(r)).join(''));
+            fresh.forEach((r) => speedTestState.rendered.add(r.key));
+        }
+    }
+    updateSpeedTestCheckedCount();
 }
 
 function applyFastSources() {
     // 空库的源不参与优选（搜什么都是 0 条，选了反而白等）
-    const rows = speedTestState.results.filter((r) => r.ok && r.empty !== true).sort((a, b) => a.ms - b.ms);
-    if (!rows.length) {
-        showToast('没有测出可用的源，先点「重新测速」', 'warning');
+    const usable = speedTestUsableRows();
+    if (!usable.length) {
+        showToast('还没有测出可用的源，先点「重新测速」', 'warning');
         speedTestStatus('还没有可用源，点「重新测速」', 'error');
         return;
     }
 
-    const sel = document.getElementById('speedTestTopN');
-    const topN = sel ? (parseInt(sel.value, 10) || 5) : 5;
-    const picked = rows.slice(0, topN);
-    // 保留用户自己加的自定义源，普通源按测速结果整体替换
+    const picked = usable.filter((r) => speedTestState.checked.has(r.key));
+    if (!picked.length) {
+        showToast('请先在列表里勾选想用的源', 'warning');
+        speedTestStatus('还没有勾选任何源', 'error');
+        return;
+    }
+
+    // 保留用户自己加的自定义源，普通源按勾选结果整体替换
     const customs = selectedAPIs.filter((k) => String(k).startsWith('custom_'));
     selectedAPIs = [...picked.map((r) => r.key), ...customs];
     localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
@@ -1573,8 +1647,8 @@ function applyFastSources() {
     if (typeof updateSelectedApiCount === 'function') updateSelectedApiCount();
     if (typeof checkAdultAPIsSelected === 'function') checkAdultAPIsSelected();
 
-    speedTestStatus(`已应用：${picked.length} 个最快源为优选源`, 'ok');
-    showToast(`已优选 ${picked.length} 个最快源`, 'success');
+    speedTestStatus(`已应用：${picked.length} 个勾选的源为优选源`, 'ok');
+    showToast(`已优选 ${picked.length} 个勾选的源`, 'success');
 }
 
 // index.html 里的按钮通过这个入口调用本实现。
