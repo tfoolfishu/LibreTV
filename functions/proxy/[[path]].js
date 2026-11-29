@@ -505,6 +505,10 @@ export async function onRequest(context) {
         logDebug(`收到代理请求: ${targetUrl}`);
 
         // --- 缓存检查 (KV) ---
+        // 需要在 Cloudflare Pages 项目里绑定 KV 命名空间，且绑定名必须是 LIBRETV_PROXY_KV
+        // （当前绑定的命名空间：libretv-proxy）。绑定缺失时 env.LIBRETV_PROXY_KV 为空，
+        // 这段缓存逻辑会整体跳过，每次请求都真回源 —— 搜索会明显变慢。
+        // 测速请求带 nocache=1 可跳过缓存读写，既能测到真实耗时，也不占 KV 写配额。
         const cacheKey = `proxy_raw:${targetUrl}`; // 使用原始内容的缓存键
         let kvNamespace = null;
         try {
