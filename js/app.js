@@ -1354,3 +1354,185 @@ function saveStringAsFile(content, fileName) {
 }
 
 // 移除Node.js的require语句，因为这是在浏览器环境中运行的
+
+// ===== 一键测速 / 一键优选 =====
+// 测速结果只反映「当前网络 + 当前源站状态」，用于把默认源换成当下最快的那几个，
+// 省得每次手动勾选。成人源不参与优选（它们在单独的分组里，默认隐藏）。
+const speedTestState = { running: false, controller: null, results: [] };
+
+function openSpeedTestModal() {
+    const old = document.getElementById('speedTestModal');
+    if (old) old.remove();
+
+    const modal = document.createElement('div');
+    modal.id = 'speedTestModal';
+    modal.className = 'fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4';
+    modal.innerHTML = `
+        <div class="bg-[#191919] rounded-lg p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto relative">
+            <button id="closeSpeedTestModal" class="absolute top-4 right-4 text-gray-400 hover:text-white text-xl">&times;</button>
+
+            <h3 class="text-xl font-bold mb-1">源测速与优选</h3>
+            <p class="text-xs text-gray-500 mb-4">
+                测速走本站代理，与搜索是同一条通路，量的是「Cloudflare 边缘 → 源站」的真实耗时。
+                测速会真实请求每个源一次，请勿频繁重复。结果只反映当前网络状况。
+            </p>
+
+            <div class="flex items-center gap-2 mb-3 flex-wrap">
+                <button id="startSpeedTestBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">开始测速</button>
+                <button id="stopSpeedTestBtn" class="bg-[#444] hover:bg-[#555] text-white px-4 py-2 rounded text-sm hidden">停止</button>
+                <span id="speedTestStatus" class="text-xs text-gray-400"></span>
+            </div>
+
+            <div id="speedTestProgress" class="h-1 bg-[#333] rounded mb-4 hidden">
+                <div id="speedTestBar" class="h-1 bg-blue-500 rounded" style="width:0%"></div>
+            </div>
+
+            <div id="speedTestResultBox" class="text-sm min-h-[80px]"></div>
+
+            <div class="flex items-center justify-between mt-4 pt-3 border-t border-[#333]">
+                <div class="flex items-center gap-2">
+                    <span class="text-xs text-gray-400">优选数量</span>
+                    <select id="speedTestTopN" class="bg-[#222] border border-[#333] text-white text-xs rounded px-2 py-1">
+                        <option value="3">前 3 个</option>
+                        <option value="5" selected>前 5 个</option>
+                        <option value="8">前 8 个</option>
+                        <option value="12">前 12 个</option>
+                        <option value="999">全部可用源</option>
+                    </select>
+                </div>
+                <div class="flex gap-2">
+                    <button id="applyFastSourcesBtn" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded text-sm">应用为优选源</button>
+                    <button id="closeSpeedTestModalBtn" class="bg-[#444] hover:bg-[#555] text-white px-4 py-2 rounded text-sm">关闭</button>
+                </div>
+            </div>
+        </div>`;
+
+    document.body.appendChild(modal);
+
+    document.getElementById('closeSpeedTestModal').addEventListener('click', closeSpeedTestModal);
+    document.getElementById('closeSpeedTestModalBtn').addEventListener('click', closeSpeedTestModal);
+    document.getElementById('startSpeedTestBtn').addEventListener('click', runSpeedTest);
+    document.getElementById('stopSpeedTestBtn').addEventListener('click', stopSpeedTest);
+    document.getElementById('applyFastSourcesBtn').addEventListener('click', applyFastSources);
+    document.getElementById('speedTestTopN').addEventListener('change', renderSpeedTestResults);
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeSpeedTestModal(); });
+
+    renderSpeedTestResults();
+}
+
+function closeSpeedTestModal() {
+    const modal = document.getElementById('speedTestModal');
+    if (modal) modal.remove();
+}
+
+function stopSpeedTest() {
+    if (speedTestState.controller) speedTestState.controller.abort();
+    speedTestState.controller = null;
+}
+
+async function runSpeedTest() {
+    if (speedTestState.running) return;
+
+    // 只测普通源；成人源单独分组，不参与优选
+    const keys = Object.keys(API_SITES || {}).filter((k) => API_SITES[k] && !API_SITES[k].adult);
+    if (!keys.length) {
+        showToast('没有可测速的源', 'warning');
+        return;
+    }
+
+    speedTestState.running = true;
+    speedTestState.results = [];
+    const controller = new AbortController();
+    speedTestState.controller = controller;
+
+    const btnStart = document.getElementById('startSpeedTestBtn');
+    const btnStop = document.getElementById('stopSpeedTestBtn');
+    const progress = document.getElementById('speedTestProgress');
+    btnStart.disabled = true;
+    btnStart.classList.add('opacity-50');
+    btnStop.classList.remove('hidden');
+    progress.classList.remove('hidden');
+    document.getElementById('speedTestBar').style.width = '0%';
+    document.getElementById('speedTestStatus').textContent = '准备中…';
+    renderSpeedTestResults();
+
+    const rows = [];
+    try {
+        await speedTestSources(keys, {
+            signal: controller.signal,
+            onProgress: (row, done, total) => {
+                rows.push(row);
+                speedTestState.results = rows.slice();
+                document.getElementById('speedTestBar').style.width = Math.round((done / total) * 100) + '%';
+                document.getElementById('speedTestStatus').textContent = `测速中 ${done}/${total}`;
+                renderSpeedTestResults();
+            },
+        });
+        const ok = rows.filter((r) => r.ok).length;
+        document.getElementById('speedTestStatus').textContent = `完成：${ok}/${rows.length} 个源可用`;
+    } catch (e) {
+        document.getElementById('speedTestStatus').textContent = '测速出错：' + ((e && e.message) || '未知错误');
+    } finally {
+        speedTestState.running = false;
+        speedTestState.controller = null;
+        btnStart.disabled = false;
+        btnStart.classList.remove('opacity-50');
+        btnStop.classList.add('hidden');
+        renderSpeedTestResults();
+    }
+}
+
+function renderSpeedTestResults() {
+    const box = document.getElementById('speedTestResultBox');
+    if (!box) return;
+
+    const rows = speedTestState.results.slice()
+        .sort((a, b) => (Number(b.ok) - Number(a.ok)) || (a.ms - b.ms));
+
+    if (!rows.length) {
+        box.innerHTML = '<div class="text-xs text-gray-500">还没有测速结果，点击「开始测速」。</div>';
+        return;
+    }
+
+    const topN = parseInt(document.getElementById('speedTestTopN').value, 10) || 5;
+    let rank = 0;
+    const html = rows.map((r) => {
+        const rk = r.ok ? (++rank) : '';
+        const badge = (r.ok && rk <= topN) ? '<span class="text-green-400 text-xs shrink-0">优选</span>' : '';
+        const status = r.ok
+            ? `<span class="text-green-400">${r.ms}ms</span>`
+            : `<span class="text-red-400">${r.error || '失败'}</span>`;
+        const count = (r.ok && r.count) ? `<span class="text-gray-500 text-xs">${r.count}条</span>` : '';
+        return `<div class="flex items-center justify-between py-1 border-b border-[#262626] gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="text-gray-600 text-xs w-5 shrink-0">${rk || '-'}</span>
+                <span class="text-gray-300 text-xs truncate">${r.name}</span>
+                ${badge}
+            </div>
+            <div class="flex items-center gap-2 shrink-0">${count}${status}</div>
+        </div>`;
+    }).join('');
+
+    box.innerHTML = html;
+}
+
+function applyFastSources() {
+    const rows = speedTestState.results.filter((r) => r.ok).sort((a, b) => a.ms - b.ms);
+    if (!rows.length) {
+        showToast('还没有测出可用的源，先点「开始测速」', 'warning');
+        return;
+    }
+
+    const topN = parseInt(document.getElementById('speedTestTopN').value, 10) || 5;
+    const picked = rows.slice(0, topN);
+    // 保留用户自己加的自定义源，普通源按测速结果整体替换
+    const customs = selectedAPIs.filter((k) => String(k).startsWith('custom_'));
+    selectedAPIs = [...picked.map((r) => r.key), ...customs];
+    localStorage.setItem('selectedAPIs', JSON.stringify(selectedAPIs));
+
+    if (typeof renderSourceList === 'function') renderSourceList();
+    if (typeof updateSelectedApiCount === 'function') updateSelectedApiCount();
+    if (typeof checkAdultAPIsSelected === 'function') checkAdultAPIsSelected();
+
+    showToast(`已优选 ${picked.length} 个最快源`, 'success');
+}

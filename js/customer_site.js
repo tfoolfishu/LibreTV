@@ -68,11 +68,13 @@ function applyDefaultSources() {
 
     const picked = [];
     for (const host of DEFAULT_FAST_SOURCES) {
+      const host0 = String(host).toLowerCase();
       for (const key of Object.keys(window.API_SITES || {})) {
         const site = window.API_SITES[key];
         if (!site || !site.api || site.adult) continue; // 成人源不进默认组
         try {
-          if (new URL(site.api).host.toLowerCase() === host) { picked.push(key); break; }
+          const host = new URL(site.api).host.replace(/^www\./, '').toLowerCase();
+          if (host === host0.replace(/^www\./, '')) { picked.push(key); break; }
         } catch (e) { /* 忽略非法 URL */ }
       }
     }
@@ -96,11 +98,13 @@ async function loadRemoteSources() {
     const data = await res.json();
     if (!data || !Array.isArray(data.sources) || !data.sources.length) return;
 
-    // 归一化：忽略 http/https、末尾斜杠差异，避免与内置源重复出现
+    // 归一化：忽略 http/https、www 前缀、末尾与重复斜杠差异，避免与内置源重复出现
     const normApi = (u) => {
       try {
         const x = new URL(u);
-        return (x.host + x.pathname).toLowerCase().replace(/\/+$/, '');
+        const host = x.host.replace(/^www\./, '');
+        const path = x.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+        return (host + path).toLowerCase();
       } catch (e) { return String(u).toLowerCase(); }
     };
     const existing = new Set();

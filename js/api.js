@@ -738,3 +738,107 @@ async function testSiteAvailability(apiUrl) {
         return false;
     }
 }
+
+// ===== 源测速（用于「一键优选」）=====
+// 走本站代理发起真实请求，量的是「Cloudflare 边缘 → 源站」的耗时，
+// 与用户实际搜索时的体感一致（搜索同样走这个代理）。
+// 两点注意：
+//   1. 带 nocache=1 跳过 KV 缓存——否则量到的是缓存命中；顺带也不占 KV 写配额
+//   2. 并发别开太大、请求之间留间隔，否则容易把源站风控打出来
+const SPEED_TEST_CONFIG = {
+    keyword: '庆余年',   // 固定关键词，保证每轮负载一致
+    timeout: 10000,       // 单源超时
+    concurrency: 3,       // 并发数
+    interval: 400,        // 同一批相邻请求的间隔（毫秒）
+};
+
+/**
+ * 测速一批源
+ * @param {string[]|Object} sources 源 key 数组，或 API_SITES 这样的对象
+ * @param {Object} options { keyword, timeout, concurrency, interval, signal, onProgress }
+ * @returns {Promise<Array>} [{ key, name, api, ms, ok, count, error }]，可用的排前面并按耗时升序
+ */
+async function speedTestSources(sources, options = {}) {
+    const cfg = Object.assign({}, SPEED_TEST_CONFIG, options);
+    const keys = Array.isArray(sources) ? sources.slice() : Object.keys(sources || {});
+    const results = [];
+    let cursor = 0;
+    let stopped = false;
+
+    const testOne = async (key) => {
+        // 传入的可能是 key 数组，这时从全局 API_SITES 里取接口地址与名称
+        const site = (sources && !Array.isArray(sources) && sources[key])
+            ? sources[key]
+            : (typeof API_SITES !== 'undefined' && API_SITES[key]) ? API_SITES[key] : null;
+        const api = (site && site.api) || key;
+        const name = (site && site.name) || key;
+        const row = { key, name, api, ms: 0, ok: false, count: 0, error: '' };
+
+        // t= 时间戳：让源站不要返回自己的 CDN 缓存，量到的是真实处理耗时
+        const target = `${api}${API_CONFIG.search.path}${encodeURIComponent(cfg.keyword)}&t=${Date.now()}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), cfg.timeout);
+        const t0 = Date.now();
+
+        try {
+            const proxyUrl = PROXY_URL + encodeURIComponent(target) + '?nocache=1';
+            const authedUrl = await window.ProxyAuth?.addAuthToProxyUrl
+                ? await window.ProxyAuth.addAuthToProxyUrl(proxyUrl)
+                : proxyUrl;
+
+            const res = await fetch(authedUrl, {
+                headers: API_CONFIG.search.headers,
+                signal: controller.signal,
+            });
+            row.ms = Date.now() - t0;
+
+            if (!res.ok) {
+                row.error = 'HTTP ' + res.status;
+            } else {
+                let data = null;
+                try {
+                    data = await res.json();
+                } catch (e) {
+                    data = null; // 不是合法 JSON，视为不可用
+                }
+                if (data && Array.isArray(data.list)) {
+                    row.ok = true;
+                    row.count = data.list.length;
+                } else {
+                    row.error = '返回格式无效';
+                }
+            }
+        } catch (e) {
+            row.ms = Date.now() - t0;
+            if (e && e.name === 'AbortError') row.error = '超时';
+            else row.error = (e && e.message) ? String(e.message).slice(0, 50) : '请求失败';
+        } finally {
+            clearTimeout(timer);
+        }
+
+        results.push(row);
+        if (typeof cfg.onProgress === 'function') {
+            try { cfg.onProgress(row, results.length, keys.length); } catch (e) { /* 进度回调出错不影响测速 */ }
+        }
+        return row;
+    };
+
+    const worker = async () => {
+        while (!stopped) {
+            if (cfg.signal && cfg.signal.aborted) { stopped = true; break; }
+            const i = cursor++;
+            if (i >= keys.length) break;
+            await testOne(keys[i]);
+            await new Promise((resolve) => setTimeout(resolve, cfg.interval));
+        }
+    };
+
+    const workerCount = Math.max(1, Math.min(cfg.concurrency, keys.length || 1));
+    const workers = [];
+    for (let i = 0; i < workerCount; i++) workers.push(worker());
+    await Promise.all(workers);
+
+    // 可用的排前面，然后按耗时升序
+    results.sort((a, b) => (Number(b.ok) - Number(a.ok)) || (a.ms - b.ms));
+    return results;
+}

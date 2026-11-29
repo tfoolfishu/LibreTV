@@ -1,83 +1,6 @@
 {
-  "updated_at": "2026-11-29T01:48:42.027Z",
+  "updated_at": "2026-11-29T12:25:46.768Z",
   "sources": [
-    {
-      "key": "sub_iqiyizyapi_com_api_php_provide_vod",
-      "name": "爱奇艺",
-      "api": "https://iqiyizyapi.com/api.php/provide/vod",
-      "detail": "https://iqiyizyapi.com",
-      "adult": false
-    },
-    {
-      "key": "sub_api_maoyanapi_top_api_php_provide_vod",
-      "name": "猫眼资源",
-      "api": "https://api.maoyanapi.top/api.php/provide/vod",
-      "detail": "https://www.maoyanzy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_cj_lzcaiji_com_api_php_provide_vod",
-      "name": "量子资源",
-      "api": "https://cj.lzcaiji.com/api.php/provide/vod",
-      "detail": "https://cj.lzcaiji.com",
-      "adult": false
-    },
-    {
-      "key": "sub_360zyzz_com_api_php_provide_vod",
-      "name": "360 资源",
-      "api": "https://360zyzz.com/api.php/provide/vod",
-      "detail": "https://360zy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_api_ffzyapi_com_api_php_provide_vod",
-      "name": "非凡资源",
-      "api": "https://api.ffzyapi.com/api.php/provide/vod",
-      "detail": "https://cj.ffzyapi.com",
-      "adult": false
-    },
-    {
-      "key": "sub_api_xinlangapi_com_xinlangapi_php_provide_vod",
-      "name": "新浪资源",
-      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
-      "detail": "https://xinlangapi.com",
-      "adult": false
-    },
-    {
-      "key": "sub_subocaiji_com_api_php_provide_vod",
-      "name": "速播资源",
-      "api": "https://subocaiji.com/api.php/provide/vod",
-      "detail": "https://www.subozy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_jyzyapi_com_provide_vod_from_jinyingyun_at_json",
-      "name": "金鹰点播",
-      "api": "https://jyzyapi.com/provide/vod/from/jinyingyun/at/json",
-      "detail": "https://jinyingzy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_www_hongniuzy2_com_api_php_provide_vod",
-      "name": "红牛资源",
-      "api": "https://www.hongniuzy2.com/api.php/provide/vod",
-      "detail": "https://www.hongniuzy.com",
-      "adult": false
-    },
-    {
-      "key": "sub_caiji_moduapi_cc_api_php_provide_vod",
-      "name": "魔都动漫",
-      "api": "https://caiji.moduapi.cc/api.php/provide/vod",
-      "detail": "https://caiji.moduapi.cc",
-      "adult": false
-    },
-    {
-      "key": "sub_hhzyapi_com_api_php_provide_vod",
-      "name": "豪华资源",
-      "api": "https://hhzyapi.com/api.php/provide/vod",
-      "detail": "https://www.haohuazy.com",
-      "adult": false
-    },
     {
       "key": "sub_jipinvip1_com_api_php_provide_vod",
       "name": "新极品资源站",
@@ -102,8 +25,22 @@
     {
       "key": "sub_hongniuzy2_com_api_php_provide_vod",
       "name": "红牛资源站",
-      "api": "http://hongniuzy2.com/api.php/provide/vod/",
+      "api": "https://www.hongniuzy2.com/api.php/provide/vod",
       "detail": "http://hongniuzy2.com",
+      "adult": false
+    },
+    {
+      "key": "sub_iqiyizyapi_com_api_php_provide_vod",
+      "name": "爱奇艺资源站",
+      "api": "https://iqiyizyapi.com/api.php/provide/vod",
+      "detail": "https://iqiyizyapi.com",
+      "adult": false
+    },
+    {
+      "key": "sub_api_maoyanapi_top_api_php_provide_vod",
+      "name": "猫眼资源",
+      "api": "https://api.maoyanapi.top/api.php/provide/vod",
+      "detail": "https://api.maoyanapi.top",
       "adult": false
     },
     {
@@ -142,7 +79,7 @@
       "adult": true
     },
     {
-      "key": "sub_www_jingpinx_com_api_php_provide_vod",
+      "key": "sub_jingpinx_com_api_php_provide_vod",
       "name": "精品X资源站",
       "api": "https://www.jingpinx.com/api.php/provide/vod",
       "detail": "https://www.jingpinx.com",
@@ -280,6 +217,121 @@
       "api": "https://api.douapi.cc/api.php/provide/vod",
       "detail": "https://api.douapi.cc",
       "adult": true
+    },
+    {
+      "key": "sub_cj_lzcaiji_com_api_php_provide_vod",
+      "name": "量子资源·lzcaiji",
+      "api": "https://cj.lzcaiji.com/api.php/provide/vod",
+      "detail": "https://cj.lzcaiji.com",
+      "adult": false
+    },
+    {
+      "key": "sub_360zyzz_com_api_php_provide_vod",
+      "name": "360 资源",
+      "api": "https://360zyzz.com/api.php/provide/vod",
+      "detail": "https://360zy.com",
+      "adult": false
+    },
+    {
+      "key": "sub_api_ffzyapi_com_api_php_provide_vod",
+      "name": "非凡资源·ffzyapi",
+      "api": "https://api.ffzyapi.com/api.php/provide/vod",
+      "detail": "https://cj.ffzyapi.com",
+      "adult": false
+    },
+    {
+      "key": "sub_api_xinlangapi_com_xinlangapi_php_provide_vod",
+      "name": "新浪资源",
+      "api": "https://api.xinlangapi.com/xinlangapi.php/provide/vod",
+      "detail": "https://xinlangapi.com",
+      "adult": false
+    },
+    {
+      "key": "sub_subocaiji_com_api_php_provide_vod",
+      "name": "速播资源",
+      "api": "https://subocaiji.com/api.php/provide/vod",
+      "detail": "https://www.subozy.com",
+      "adult": false
+    },
+    {
+      "key": "sub_caiji_moduapi_cc_api_php_provide_vod",
+      "name": "魔都动漫",
+      "api": "https://caiji.moduapi.cc/api.php/provide/vod",
+      "detail": "https://caiji.moduapi.cc",
+      "adult": false
+    },
+    {
+      "key": "sub_hhzyapi_com_api_php_provide_vod",
+      "name": "豪华资源",
+      "api": "https://hhzyapi.com/api.php/provide/vod",
+      "detail": "https://www.haohuazy.com",
+      "adult": false
+    },
+    {
+      "key": "sub_api_yyzy_tv_vip_inc_apijson_php",
+      "name": "优质资源",
+      "api": "https://api.yyzy-tv.vip/inc/apijson.php",
+      "adult": false
+    },
+    {
+      "key": "sub_api_yzzy_api_com_inc_apijson_php",
+      "name": "高清资源",
+      "api": "https://api.yzzy-api.com/inc/apijson.php",
+      "adult": false
+    },
+    {
+      "key": "sub_api_zeqaht_com_api_php_provide_vod",
+      "name": "秒播资源",
+      "api": "https://api.zeqaht.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_bfzy2_tv_api_php_provide_vod",
+      "name": "bfzy2 资源",
+      "api": "https://bfzy2.tv/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_app_bfzyapi_com_api_php_provide_vod",
+      "name": "bfzyapi 资源",
+      "api": "https://app.bfzyapi.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_api_wujinapi_com_api_php_provide_vod",
+      "name": "wujinapi 资源",
+      "api": "https://api.wujinapi.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_ffzy1_tv_api_php_provide_vod",
+      "name": "非凡资源·ffzy1",
+      "api": "http://ffzy1.tv/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_cj_ffzyapi_com_api_php_provide_vod",
+      "name": "ffzyapi 资源",
+      "api": "https://cj.ffzyapi.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_jinyingzy_com_api_php_provide_vod",
+      "name": "jinyingzy 资源",
+      "api": "https://jinyingzy.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_hongniuzy3_com_api_php_provide_vod",
+      "name": "hongniuzy3 资源",
+      "api": "https://www.hongniuzy3.com/api.php/provide/vod",
+      "adult": false
+    },
+    {
+      "key": "sub_qlys_cc_api_php_provide_vod",
+      "name": "qlys 资源",
+      "api": "https://www.qlys.cc/api.php/provide/vod",
+      "adult": false
     }
   ]
 }
