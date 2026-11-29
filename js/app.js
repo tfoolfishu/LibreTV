@@ -1358,16 +1358,36 @@ function saveStringAsFile(content, fileName) {
 // ===== 一键测速 / 一键优选 =====
 // 测速结果只反映「当前网络 + 当前源站状态」，用于把默认源换成当下最快的那几个，
 // 省得每次手动勾选。成人源不参与优选（它们在单独的分组里，默认隐藏）。
+//
+// 2026-11-29 重做交互，修掉「点了没反应、也看不出是否生效」：
+//   1) 打开面板即自动开测，点击后立刻有进度反馈，不用再点一次「开始测速」；
+//   2) 层级 z-[70]，高于密码弹窗(z-[65])与使用声明弹窗(z-[60])，不会被压住；
+//   3) 关键样式同时写进 css/styles.css 的 #speedTestModal，不依赖 Tailwind 运行时生成；
+//   4) 任何出错都 toast + 面板内红字，不做静默失败。
 const speedTestState = { running: false, controller: null, results: [] };
 
-function openSpeedTestModal() {
-    const old = document.getElementById('speedTestModal');
-    if (old) old.remove();
+// 面板顶部的状态文字：busy=进行中，ok=成功，error=失败
+function speedTestStatus(text, tone) {
+    const el = document.getElementById('speedTestStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'text-xs ' + (
+        tone === 'error' ? 'text-red-400'
+            : tone === 'ok' ? 'text-green-400'
+                : tone === 'busy' ? 'text-blue-400'
+                    : 'text-gray-400'
+    );
+}
 
-    const modal = document.createElement('div');
-    modal.id = 'speedTestModal';
-    modal.className = 'fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50 p-4';
-    modal.innerHTML = `
+function openSpeedTestModal() {
+    try {
+        const old = document.getElementById('speedTestModal');
+        if (old) old.remove();
+
+        const modal = document.createElement('div');
+        modal.id = 'speedTestModal';
+        modal.className = 'fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-[70] p-4';
+        modal.innerHTML = `
         <div class="bg-[#191919] rounded-lg p-6 max-w-2xl w-full max-h-[85vh] overflow-y-auto relative">
             <button id="closeSpeedTestModal" class="absolute top-4 right-4 text-gray-400 hover:text-white text-xl">&times;</button>
 
@@ -1378,12 +1398,12 @@ function openSpeedTestModal() {
             </p>
 
             <div class="flex items-center gap-2 mb-3 flex-wrap">
-                <button id="startSpeedTestBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">开始测速</button>
+                <button id="startSpeedTestBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded text-sm">重新测速</button>
                 <button id="stopSpeedTestBtn" class="bg-[#444] hover:bg-[#555] text-white px-4 py-2 rounded text-sm hidden">停止</button>
-                <span id="speedTestStatus" class="text-xs text-gray-400"></span>
+                <span id="speedTestStatus" class="text-xs text-blue-400">准备中…</span>
             </div>
 
-            <div id="speedTestProgress" class="h-1 bg-[#333] rounded mb-4 hidden">
+            <div id="speedTestProgress" class="h-1 bg-[#333] rounded mb-4">
                 <div id="speedTestBar" class="h-1 bg-blue-500 rounded" style="width:0%"></div>
             </div>
 
@@ -1407,17 +1427,25 @@ function openSpeedTestModal() {
             </div>
         </div>`;
 
-    document.body.appendChild(modal);
+        document.body.appendChild(modal);
 
-    document.getElementById('closeSpeedTestModal').addEventListener('click', closeSpeedTestModal);
-    document.getElementById('closeSpeedTestModalBtn').addEventListener('click', closeSpeedTestModal);
-    document.getElementById('startSpeedTestBtn').addEventListener('click', runSpeedTest);
-    document.getElementById('stopSpeedTestBtn').addEventListener('click', stopSpeedTest);
-    document.getElementById('applyFastSourcesBtn').addEventListener('click', applyFastSources);
-    document.getElementById('speedTestTopN').addEventListener('change', renderSpeedTestResults);
-    modal.addEventListener('click', (e) => { if (e.target === modal) closeSpeedTestModal(); });
+        document.getElementById('closeSpeedTestModal').addEventListener('click', closeSpeedTestModal);
+        document.getElementById('closeSpeedTestModalBtn').addEventListener('click', closeSpeedTestModal);
+        document.getElementById('startSpeedTestBtn').addEventListener('click', runSpeedTest);
+        document.getElementById('stopSpeedTestBtn').addEventListener('click', stopSpeedTest);
+        document.getElementById('applyFastSourcesBtn').addEventListener('click', applyFastSources);
+        document.getElementById('speedTestTopN').addEventListener('change', renderSpeedTestResults);
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeSpeedTestModal(); });
 
-    renderSpeedTestResults();
+        renderSpeedTestResults();
+
+        // 打开即开测：点了按钮就必须马上有看得见的反应
+        showToast('已开始测速…', 'info');
+        runSpeedTest();
+    } catch (e) {
+        console.error('测速面板打开失败', e);
+        showToast('测速面板打开失败：' + ((e && e.message) || '未知错误'), 'error');
+    }
 }
 
 function closeSpeedTestModal() {
@@ -1437,6 +1465,7 @@ async function runSpeedTest() {
     const keys = Object.keys(API_SITES || {}).filter((k) => API_SITES[k] && !API_SITES[k].adult);
     if (!keys.length) {
         showToast('没有可测速的源', 'warning');
+        speedTestStatus('没有可测速的源', 'error');
         return;
     }
 
@@ -1448,12 +1477,12 @@ async function runSpeedTest() {
     const btnStart = document.getElementById('startSpeedTestBtn');
     const btnStop = document.getElementById('stopSpeedTestBtn');
     const progress = document.getElementById('speedTestProgress');
-    btnStart.disabled = true;
-    btnStart.classList.add('opacity-50');
-    btnStop.classList.remove('hidden');
-    progress.classList.remove('hidden');
-    document.getElementById('speedTestBar').style.width = '0%';
-    document.getElementById('speedTestStatus').textContent = '准备中…';
+    const bar = document.getElementById('speedTestBar');
+    if (btnStart) { btnStart.disabled = true; btnStart.classList.add('opacity-50'); }
+    if (btnStop) btnStop.classList.remove('hidden');
+    if (progress) progress.classList.remove('hidden');
+    if (bar) bar.style.width = '0%';
+    speedTestStatus(`正在测速 0/${keys.length}…`, 'busy');
     renderSpeedTestResults();
 
     const rows = [];
@@ -1463,21 +1492,25 @@ async function runSpeedTest() {
             onProgress: (row, done, total) => {
                 rows.push(row);
                 speedTestState.results = rows.slice();
-                document.getElementById('speedTestBar').style.width = Math.round((done / total) * 100) + '%';
-                document.getElementById('speedTestStatus').textContent = `测速中 ${done}/${total}`;
+                const okCount = rows.filter((r) => r.ok).length;
+                if (bar) bar.style.width = Math.round((done / total) * 100) + '%';
+                speedTestStatus(`测速中 ${done}/${total}（可用 ${okCount}）`, 'busy');
                 renderSpeedTestResults();
             },
         });
         const ok = rows.filter((r) => r.ok).length;
-        document.getElementById('speedTestStatus').textContent = `完成：${ok}/${rows.length} 个源可用`;
+        speedTestStatus(`完成：${ok}/${rows.length} 个源可用`, ok ? 'ok' : 'error');
+        showToast(`测速完成：${ok}/${rows.length} 个源可用`, ok ? 'success' : 'warning');
     } catch (e) {
-        document.getElementById('speedTestStatus').textContent = '测速出错：' + ((e && e.message) || '未知错误');
+        console.error('测速出错', e);
+        const msg = '测速出错：' + ((e && e.message) || '未知错误');
+        speedTestStatus(msg, 'error');
+        showToast(msg, 'error');
     } finally {
         speedTestState.running = false;
         speedTestState.controller = null;
-        btnStart.disabled = false;
-        btnStart.classList.remove('opacity-50');
-        btnStop.classList.add('hidden');
+        if (btnStart) { btnStart.disabled = false; btnStart.classList.remove('opacity-50'); }
+        if (btnStop) btnStop.classList.add('hidden');
         renderSpeedTestResults();
     }
 }
@@ -1490,11 +1523,12 @@ function renderSpeedTestResults() {
         .sort((a, b) => (Number(b.ok) - Number(a.ok)) || (a.ms - b.ms));
 
     if (!rows.length) {
-        box.innerHTML = '<div class="text-xs text-gray-500">还没有测速结果，点击「开始测速」。</div>';
+        box.innerHTML = '<div class="text-xs text-gray-500">正在测速，请稍候…</div>';
         return;
     }
 
-    const topN = parseInt(document.getElementById('speedTestTopN').value, 10) || 5;
+    const sel = document.getElementById('speedTestTopN');
+    const topN = sel ? (parseInt(sel.value, 10) || 5) : 5;
     let rank = 0;
     const html = rows.map((r) => {
         const eligible = r.ok && r.empty !== true;
@@ -1522,11 +1556,13 @@ function applyFastSources() {
     // 空库的源不参与优选（搜什么都是 0 条，选了反而白等）
     const rows = speedTestState.results.filter((r) => r.ok && r.empty !== true).sort((a, b) => a.ms - b.ms);
     if (!rows.length) {
-        showToast('没有测出可用的源，先点「开始测速」', 'warning');
+        showToast('没有测出可用的源，先点「重新测速」', 'warning');
+        speedTestStatus('还没有可用源，点「重新测速」', 'error');
         return;
     }
 
-    const topN = parseInt(document.getElementById('speedTestTopN').value, 10) || 5;
+    const sel = document.getElementById('speedTestTopN');
+    const topN = sel ? (parseInt(sel.value, 10) || 5) : 5;
     const picked = rows.slice(0, topN);
     // 保留用户自己加的自定义源，普通源按测速结果整体替换
     const customs = selectedAPIs.filter((k) => String(k).startsWith('custom_'));
@@ -1537,5 +1573,11 @@ function applyFastSources() {
     if (typeof updateSelectedApiCount === 'function') updateSelectedApiCount();
     if (typeof checkAdultAPIsSelected === 'function') checkAdultAPIsSelected();
 
+    speedTestStatus(`已应用：${picked.length} 个最快源为优选源`, 'ok');
     showToast(`已优选 ${picked.length} 个最快源`, 'success');
 }
+
+// index.html 里的按钮通过这个入口调用本实现。
+// 这样即使浏览器缓存了旧版 app.js（没有测速实现），index.html 侧也能识别出来并提示刷新，
+// 而不是 inline onclick 直接调用不存在的函数那样静默失败。
+window.__speedTestImpl = openSpeedTestModal;
