@@ -1,0 +1,8 @@
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/libs/*
+  Cache-Control: public, max-age=0, must-revalidate
