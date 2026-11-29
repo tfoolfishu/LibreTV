@@ -753,10 +753,45 @@ const SPEED_TEST_CONFIG = {
 };
 
 /**
+ * 判断某个源的「资源库」本身是不是空的。
+ * 关键词搜不到有两种可能：库里没这个词，或者库整个是空的。
+ * 后者搜什么都是 0 条，不该被选进优选，所以再发一次不带关键词的请求确认一下。
+ * 返回 true = 库是空的；false = 库里有内容；null = 判断不出来（按未知处理，不排除）。
+ */
+async function checkLibraryEmpty(api, cfg) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), cfg.timeout);
+    try {
+        const target = `${api}?ac=list&t=${Date.now()}`;
+        const proxyUrl = PROXY_URL + encodeURIComponent(target) + '?nocache=1';
+        const authedUrl = await window.ProxyAuth?.addAuthToProxyUrl
+            ? await window.ProxyAuth.addAuthToProxyUrl(proxyUrl)
+            : proxyUrl;
+
+        const res = await fetch(authedUrl, {
+            headers: API_CONFIG.search.headers,
+            signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        let data = null;
+        try { data = await res.json(); } catch (e) { data = null; }
+        if (!data) return null;
+
+        const total = Number(data.total || 0);
+        const listLen = Array.isArray(data.list) ? data.list.length : 0;
+        return (total > 0 || listLen > 0) ? false : true; // true = 空库
+    } catch (e) {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/**
  * 测速一批源
  * @param {string[]|Object} sources 源 key 数组，或 API_SITES 这样的对象
  * @param {Object} options { keyword, timeout, concurrency, interval, signal, onProgress }
- * @returns {Promise<Array>} [{ key, name, api, ms, ok, count, error }]，可用的排前面并按耗时升序
+ * @returns {Promise<Array>} [{ key, name, api, ms, ok, count, empty, error }]，可用的排前面并按耗时升序
  */
 async function speedTestSources(sources, options = {}) {
     const cfg = Object.assign({}, SPEED_TEST_CONFIG, options);
@@ -772,7 +807,7 @@ async function speedTestSources(sources, options = {}) {
             : (typeof API_SITES !== 'undefined' && API_SITES[key]) ? API_SITES[key] : null;
         const api = (site && site.api) || key;
         const name = (site && site.name) || key;
-        const row = { key, name, api, ms: 0, ok: false, count: 0, error: '' };
+        const row = { key, name, api, ms: 0, ok: false, count: 0, empty: null, error: '' };
 
         // t= 时间戳：让源站不要返回自己的 CDN 缓存，量到的是真实处理耗时
         const target = `${api}${API_CONFIG.search.path}${encodeURIComponent(cfg.keyword)}&t=${Date.now()}`;
@@ -817,6 +852,13 @@ async function speedTestSources(sources, options = {}) {
         }
 
         results.push(row);
+
+        // 关键词搜不到结果的源，再确认一下是不是库本身空了
+        if (row.ok && row.count === 0 && cfg.checkEmpty !== false) {
+            row.empty = await checkLibraryEmpty(row.api, cfg);
+            if (row.empty === true) row.error = '资源库为空';
+        }
+
         if (typeof cfg.onProgress === 'function') {
             try { cfg.onProgress(row, results.length, keys.length); } catch (e) { /* 进度回调出错不影响测速 */ }
         }
@@ -838,7 +880,13 @@ async function speedTestSources(sources, options = {}) {
     for (let i = 0; i < workerCount; i++) workers.push(worker());
     await Promise.all(workers);
 
-    // 可用的排前面，然后按耗时升序
-    results.sort((a, b) => (Number(b.ok) - Number(a.ok)) || (a.ms - b.ms));
+    // 可用的排前面；同为可用时空库的排最后；再按耗时升序
+    results.sort((a, b) => {
+        const okDiff = Number(b.ok) - Number(a.ok);
+        if (okDiff) return okDiff;
+        const emptyDiff = Number(a.empty === true) - Number(b.empty === true); // 空库的排后面
+        if (emptyDiff) return emptyDiff;
+        return a.ms - b.ms;
+    });
     return results;
 }
