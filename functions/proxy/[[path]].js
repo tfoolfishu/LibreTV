@@ -28,6 +28,11 @@ export async function onRequest(context) {
     const { request, env, next, waitUntil } = context; // next 和 waitUntil 可能需要
     const url = new URL(request.url);
 
+    // nocache=1：跳过 KV 缓存的读写。
+    // 「一键测速」必须真实回源才有意义（否则量到的是缓存命中），但每测一个源就会写一条 KV，
+    // 免费版每天只有 1000 次写，不能让测速把配额吃掉，所以走这个开关直接穿透缓存。
+    const skipCache = url.searchParams.get('nocache') === '1';
+
     // 验证鉴权（主函数调用）
     const isValidAuth = await validateAuth(request, env);
     if (!isValidAuth) {
@@ -368,17 +373,17 @@ export async function onRequest(context) {
     }
 
     // 递归处理 M3U8 内容
-     async function processM3u8Content(targetUrl, content, recursionDepth = 0, env) {
+     async function processM3u8Content(targetUrl, content, recursionDepth = 0, env, skipCache = false) {
          if (content.includes('#EXT-X-STREAM-INF') || content.includes('#EXT-X-MEDIA:')) {
              logDebug(`检测到主播放列表: ${targetUrl}`);
-             return await processMasterPlaylist(targetUrl, content, recursionDepth, env);
+             return await processMasterPlaylist(targetUrl, content, recursionDepth, env, skipCache);
          }
          logDebug(`检测到媒体播放列表: ${targetUrl}`);
          return processMediaPlaylist(targetUrl, content);
      }
 
     // 处理主 M3U8 播放列表
-    async function processMasterPlaylist(url, content, recursionDepth, env) {
+    async function processMasterPlaylist(url, content, recursionDepth, env, skipCache = false) {
         if (recursionDepth > MAX_RECURSION) {
             throw new Error(`处理主列表时递归层数过多 (${MAX_RECURSION}): ${url}`);
         }
@@ -440,7 +445,7 @@ export async function onRequest(context) {
             kvNamespace = null; // 确保设为 null
         }
 
-        if (kvNamespace) {
+        if (kvNamespace && !skipCache) {
             try {
                 const cachedContent = await kvNamespace.get(cacheKey);
                 if (cachedContent) {
@@ -470,9 +475,9 @@ export async function onRequest(context) {
 
         }
 
-        const processedVariant = await processM3u8Content(bestVariantUrl, variantContent, recursionDepth + 1, env);
+        const processedVariant = await processM3u8Content(bestVariantUrl, variantContent, recursionDepth + 1, env, skipCache);
 
-        if (kvNamespace) {
+        if (kvNamespace && !skipCache) {
              try {
                  // 使用 waitUntil 异步写入缓存，不阻塞响应返回
                  // 注意 KV 的写入限制 (免费版每天 1000 次)
@@ -510,7 +515,7 @@ export async function onRequest(context) {
             kvNamespace = null;
         }
 
-        if (kvNamespace) {
+        if (kvNamespace && !skipCache) {
             try {
                 const cachedDataJson = await kvNamespace.get(cacheKey); // 直接获取字符串
                 if (cachedDataJson) {
@@ -523,7 +528,7 @@ export async function onRequest(context) {
 
                     if (isM3u8Content(content, contentType)) {
                         logDebug(`缓存内容是 M3U8，重新处理: ${targetUrl}`);
-                        const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env);
+                        const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env, skipCache);
                         return createM3u8Response(processedM3u8);
                     } else {
                         logDebug(`从缓存返回非 M3U8 内容: ${targetUrl}`);
@@ -542,7 +547,7 @@ export async function onRequest(context) {
         const { content, contentType, responseHeaders } = await fetchContentWithType(targetUrl);
 
         // --- 写入缓存 (KV) ---
-        if (kvNamespace) {
+        if (kvNamespace && !skipCache) {
              try {
                  const headersToCache = {};
                  responseHeaders.forEach((value, key) => { headersToCache[key.toLowerCase()] = value; });
@@ -559,7 +564,7 @@ export async function onRequest(context) {
         // --- 处理响应 ---
         if (isM3u8Content(content, contentType)) {
             logDebug(`内容是 M3U8，开始处理: ${targetUrl}`);
-            const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env);
+            const processedM3u8 = await processM3u8Content(targetUrl, content, 0, env, skipCache);
             return createM3u8Response(processedM3u8);
         } else {
             logDebug(`内容不是 M3U8 (类型: ${contentType})，直接返回: ${targetUrl}`);

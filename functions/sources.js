@@ -57,6 +57,15 @@ const KNOWN_BAD = [
   // 同样是 Cloudflare 人机校验（经本站代理稳定返回 403），搜索必然失败
   'https://jszyapi.com/api.php/provide/vod',
   'https://api.guangsuapi.com/api.php/provide/vod',
+  // 2026-11-29 新上游带进来的源，实测结果：
+  'https://www.huyaapi.com/api.php/provide/vod',   // Cloudflare 人机校验（403）
+  'https://m3u8.apiyhzy.com/api.php/provide/vod',  // 边缘出口连接失败
+  'https://api.wujinapi.net/api.php/provide/vod',  // 边缘出口连接失败
+  'https://api.wujinapi.cc/api.php/provide/vod',   // 边缘出口连接失败
+  'https://api.juliang.live/api/provide/vod',      // 边缘出口连接失败
+  'https://api.niuniuzy.me/api.php/provide/vod',   // 接口返回「暂不支持搜索」
+  'https://jyzyapi.com/api.php/provide/vod',       // Cloudflare 人机校验（403）；
+                                                       // 同站的 /provide/vod 形态是好的，别误删
 ];
 const UPSTREAMS = [
   {
@@ -74,6 +83,25 @@ const UPSTREAMS = [
       tags: s.tags || [], isAdult: false,
     })),
   },
+  {
+    // 每 6 小时自动重建的 LibreTV 测活订阅：L1 验接口活性、L2 验 m3u8 真能播，
+    // 死的直接剔除，属于目前质量最高的一份清单（上游自报不含成人源）。
+    id: 'libretv-auto',
+    url: 'https://raw.githubusercontent.com/loloshilele/libretv-sources/main/dist/libretv-sources.json',
+    pick: (d) => (d && Array.isArray(d.sources) ? d.sources : []).map(s => ({
+      name: s.name, api: s.url, detail: s.detail || null,
+      tags: [], isAdult: !!s.isAdult,
+    })),
+  },
+  {
+    // 每日实测更新的清单：要求接口返回 code=1、列表非空且带 vod_play_url 才收录。
+    id: 'libretv-daily',
+    url: 'https://raw.githubusercontent.com/erxuw196/libretv-sources/main/libretv-sources.json',
+    pick: (d) => (d && Array.isArray(d.sources) ? d.sources : []).map(s => ({
+      name: s.name, api: s.url, detail: s.detail || null,
+      tags: [], isAdult: !!s.isAdult,
+    })),
+  },
 ];
 
 const TTL_MS = 30 * 60 * 1000;
@@ -85,7 +113,10 @@ function stripEmoji(n) {
 function normKey(api) {
   try {
     const u = new URL(api);
-    return (u.host + u.pathname).toLowerCase().replace(/\/+$/, '');
+    // 归一化：www 前缀与重复斜杠都视作同一个接口，避免同一站点被拆成多条
+    const host = u.host.replace(/^www\./, '');
+    const path = u.pathname.replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+    return (host + path).toLowerCase();
   } catch (e) { return String(api).toLowerCase(); }
 }
 function unwrap(u) {
@@ -104,7 +135,7 @@ const ADULT_NAMES = [
   '黑料', '老色', '黄色', '番号', '白嫖', '美少女', '搜av', '香X儿', '精品X', 'X水机', '大X子',
   'JKUN', 'Jkun', '155资源', '玉兔', '百万', 'ckzy', 'bwzy', 'av资源',
   '新极品资源', '辣椒资源', '鲨鱼资源', '百花资源', '森林资源', '乐播资源',
-  '麻豆资源', '桃花资源', '小鸡资源', '杏吧资源', '滴滴资源', '番茄资源', '越南资源',
+  '麻豆资源', '桃花资源', '小鸡资源', '杏吧资源', '滴滴资源', '番茄资源', '蕃茄资源', '越南资源',
 ];
 const ADULT_HOSTS = [
   'jkunzyapi', 'hsckzy', 'souavzy', 'kxgav', 'msnii', 'douapi', 'pgxdy', 'xrbsp', 'gdlsp',
@@ -122,22 +153,102 @@ function isAdultSource(name, api, tags, flag) {
   return false;
 }
 
+// 只保留「能当搜索接口用」的地址：
+//   - 基础地址自带查询串的（如 ?ac=list）：后面再拼 ?wd= 会拼坏
+//   - 指向 m3u8 / xml 播放列表的：返回的不是 CMS JSON，搜索必然失败
+//   - /from/xxx 备用格式入口的：与主接口是同一份数据，多为 XML，重复还占位
+// 上游清单里混着这些条目，不筛的话它们会变成点不动的源。
+function isSearchApi(api) {
+  try {
+    const u = new URL(api);
+    if (u.search) return false;
+    const p = u.pathname.toLowerCase();
+    if (/\.(m3u8|m3u|xml|json)$/.test(p)) return false;
+    if (p.includes('/at/m3u8') || p.includes('/at/xml') || p.includes('seaxml')) return false;
+    if (p.includes('/from/')) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 上游有些源的名字是内部标识（cms_bfzy2 / csp_xml_新浪 / jinying 这种），
+// 直接显示给用户不友好，这里统一清洗成可读名称。
+const GENERIC_LABEL = new Set(['www', 'cj', 'caiji', 'api', 'm', 'app', 'b', 'w', 'vip', 's', 't', 'www1', 'www2', 'data', 'cdn']);
+function domainLabel(host) {
+  const parts = String(host || '').replace(/^www\./, '').split('.').filter(Boolean);
+  for (const p of parts) {
+    if (!GENERIC_LABEL.has(p.toLowerCase()) && p.length > 1) return p;
+  }
+  return parts[0] || '';
+}
+function friendlyName(name, api) {
+  const raw = String(name || '').trim();
+  if (!raw) return domainLabel(api) || '未命名源';
+  // 先去掉上游的内部前缀，剩下的如果还是中文名就用它
+  const stripped = raw.replace(/^(csp_xml|csp|cms|api|tv|xml)[_-]/i, '');
+  if (stripped && stripped !== raw && /[\u4e00-\u9fa5]/.test(stripped)) return stripped;
+  // 纯机器名（cms_bfzy2 这类）改用域名推导
+  if (/^[a-z0-9_]+$/i.test(raw)) {
+    try {
+      const label = domainLabel(new URL(api).hostname);
+      if (label) return label + ' 资源';
+    } catch (e) { /* 忽略非法 URL */ }
+  }
+  return raw;
+}
+
+// 同一接口被多个上游收录时的命名规则：
+//   - 上游原名含中文（人工起的名）优先于机器名派生的名字
+//   - 两个都是人工名时，取描述更完整（更长）的那个
+//   - 两个都是机器名时，取派生后更长的那个
+function hasChinese(n) {
+  return /[\u4e00-\u9fa5]/.test(String(n || ''));
+}
+function pickName(prev, rawName, displayName) {
+  const upstreamReadable = hasChinese(rawName);
+  if (prev.nameAuto && upstreamReadable) return { name: displayName, nameAuto: false };
+  if (!prev.nameAuto && !upstreamReadable) return { name: prev.name, nameAuto: false };
+  if (prev.nameAuto && !upstreamReadable) {
+    return displayName.length > prev.name.length
+      ? { name: displayName, nameAuto: true }
+      : { name: prev.name, nameAuto: true };
+  }
+  // 两边都是人工名：取描述更完整（更长）的那个
+  return displayName.length > prev.name.length
+    ? { name: displayName, nameAuto: false }
+    : { name: prev.name, nameAuto: false };
+}
+
+// 把地址里的重复斜杠收拾干净（/provide//vod 与 /provide/vod 是同一个接口）
+function cleanApiUrl(api) {
+  try {
+    const u = new URL(api);
+    u.pathname = u.pathname.replace(/\/{2,}/g, '/');
+    return u.toString();
+  } catch (e) { return api; }
+}
+
 function merge(lists) {
   const map = new Map();
   const bad = new Set(KNOWN_BAD.map(normKey));
   for (const { id, items } of lists) {
     for (const it of items) {
-      const api = unwrap(it.api);
+      const api = cleanApiUrl(unwrap(it.api));
       if (!api || !/^https?:\/\//.test(api)) continue;
       if (/\.m3u($|\?)/.test(api)) continue; // 1.x 不支持直播 m3u
+      if (!isSearchApi(api)) continue;       // 非搜索接口（xml / m3u8 / 备用格式入口）
       const k = normKey(api);
       if (bad.has(k)) continue;
-      const adult = isAdultSource(it.name, api, it.tags, it.isAdult);
+      const rawName = stripEmoji(String(it.name || '')).trim();
+      const displayName = friendlyName(rawName, api);
+      const adult = isAdultSource(displayName, api, it.tags, it.isAdult);
       const prev = map.get(k);
       if (!prev) {
         map.set(k, {
           key: 'sub_' + k.replace(/[^a-z0-9]+/g, '_').slice(0, 60),
-          name: stripEmoji(it.name) || k,
+          name: displayName || k,
+          nameAuto: !hasChinese(rawName),
           api,
           detail: it.detail || null,
           adult,
@@ -146,12 +257,36 @@ function merge(lists) {
       } else {
         if (prev.api.startsWith('http://') && api.startsWith('https://')) prev.api = api;
         if (!prev.detail && it.detail) prev.detail = it.detail;
+        const picked = pickName(prev, rawName, displayName);
+        prev.name = picked.name || prev.name;
+        prev.nameAuto = picked.nameAuto;
         prev.adult = prev.adult || adult;
         if (!prev.origin.includes(id)) prev.origin += '+' + id;
       }
     }
   }
-  return Array.from(map.values());
+  const out = disambiguate(Array.from(map.values()));
+  for (const s of out) delete s.nameAuto; // 内部标记不对外输出
+  return out;
+}
+
+// 同名源（不同域名的同一品牌）加域名后缀区分，免得界面上两个「非凡资源」分不清
+function disambiguate(list) {
+  const byName = new Map();
+  for (const s of list) {
+    if (!byName.has(s.name)) byName.set(s.name, []);
+    byName.get(s.name).push(s);
+  }
+  for (const [name, arr] of byName) {
+    if (arr.length < 2) continue;
+    for (const s of arr) {
+      try {
+        const label = domainLabel(new URL(s.api).hostname);
+        if (label) s.name = name + '·' + label;
+      } catch (e) { /* 忽略非法 URL */ }
+    }
+  }
+  return list;
 }
 
 async function fetchUpstream(up) {
